@@ -42,7 +42,7 @@ Truy cập `https://dkmh.ptit.edu.vn/course-registration/` và đăng nhập nh�
 * API của trường luôn trả về mọi môn; **ĐIỀU KIỆN LỌC** chỉ được trang lọc trên trình duyệt. Vì vậy PTIT Scheduler **xếp lịch cho đúng các môn đang hiện trong bảng "DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ"** — muốn bớt/thêm môn, hãy đổi **ĐIỀU KIỆN LỌC** hoặc dùng ô tìm kiếm của bảng. Nên chọn **Số dòng: Tất cả** để bảng hiện đủ môn.
 
 ### 2.2. Bấm vào bảng & Ma trận 20 tuần
-* **Ghim nhóm:** Bấm vào một dòng nhóm lớp trên bảng ĐKMH → dòng đó được tô xanh và nhóm đó bị **ghim cứng** (máy giữ nguyên nhóm này khi xếp lịch); lịch hiển thị ngay trên ma trận 20 tuần (ô xanh `v` là hợp lệ, ô đỏ `x` là trùng lịch). Bấm lại để bỏ ghim; nút **Xóa chọn** (cạnh nút **Lọc · Xếp lịch**) bỏ hết.
+* **Ghim nhóm:** Bấm vào một dòng nhóm lớp trên bảng ĐKMH → dòng đó được tô xanh và nhóm đó bị **ghim cứng** (máy giữ nguyên nhóm này khi xếp lịch); lịch hiển thị ngay trên ma trận 20 tuần: **mỗi môn một màu riêng** (chú thích màu theo tên môn ở phía trên ma trận và ở danh sách lớp bên dưới), ô đỏ `x` là trùng lịch. Bấm lại để bỏ ghim; nút **Xóa chọn** (cạnh nút **Lọc · Xếp lịch**) bỏ hết.
 * Các môn chưa ghim nhóm thì máy được tự do chọn nhóm tốt nhất.
 * **Khung giờ ma trận:** Tiết 1–5 (`7h–11h`), Tiết 6 (`12h`, nghỉ trưa), Tiết 7–14 (`13h–20h`).
 

@@ -200,13 +200,13 @@
         background: #f8f9fa;
       }
       table.matrix td.slot-ok {
-        background: #22c55e;
-        color: #052e16;
+        background: var(--subj, #22c55e);
+        color: #1a1a1a;
         font-weight: 700;
         font-size: 10px;
         cursor: help;
       }
-      table.matrix td.slot-ok:hover { background: #16a34a; color: #fff; }
+      table.matrix td.slot-ok:hover { filter: brightness(0.85); }
       table.matrix td.slot-conflict {
         background: #ef4444;
         color: #ffffff;
@@ -223,6 +223,9 @@
         padding: 4px 2px 0;
       }
       .summary-item { display: flex; align-items: center; gap: 6px; }
+      .subj-dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; background: var(--subj); border: 1px solid rgba(0,0,0,.25); }
+      #subjectLegend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+      #subjectLegend .legend-item { cursor: help; }
       .summary-item .gv-tag { color: #b91c1c; font-weight: 600; }
 
       .status-bar { font-size: 11.5px; color: #495057; background: #f8f9fa; padding: 5px 8px; border-radius: 4px; border: 1px solid #dee2e6; }
@@ -504,7 +507,7 @@
 
         <div class="top-bar">
           <div class="legend">
-            <span class="legend-item"><span class="dot dot-ok"></span> Đã chọn (v)</span>
+            <span id="subjectLegend"><span class="legend-item"><span class="dot dot-ok"></span> Đã chọn (v)</span></span>
             <span class="legend-item"><span class="dot dot-conflict"></span> Trùng lịch (x)</span>
             <span class="legend-item"><span class="dot dot-star"></span> Lớp ưu tiên (★)</span>
           </div>
@@ -1455,6 +1458,41 @@
     return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
   }
 
+  // Mỗi môn một màu trên ma trận (tránh đỏ = trùng lịch, vàng = sao). Gán theo mã môn đã sắp xếp
+  // nên cùng một bộ môn luôn giữ màu cũ khi chuyển phương án.
+  const SUBJECT_COLORS = ["#4dabf7", "#51cf66", "#b197fc", "#ff922b", "#20c997", "#f783ac", "#94d82d", "#748ffc", "#3bc9db", "#e599f7", "#a9a9a9", "#66d9e8"];
+  let subjectColors = new Map();
+
+  function buildSubjectColors(groups) {
+    const codes = [...new Set((groups || []).map((g) => g.ma_mon))].sort((a, b) => a.localeCompare(b));
+    subjectColors = new Map(codes.map((c, i) => [c, SUBJECT_COLORS[i % SUBJECT_COLORS.length]]));
+  }
+
+  function renderSubjectLegend(groups) {
+    const wrap = $("subjectLegend");
+    wrap.replaceChildren();
+    if (!subjectColors.size) {
+      const item = document.createElement("span");
+      item.className = "legend-item";
+      const dot = document.createElement("span");
+      dot.className = "dot dot-ok";
+      item.append(dot, " Đã chọn (v)");
+      wrap.appendChild(item);
+      return;
+    }
+    const nameOf = new Map((groups || []).map((g) => [g.ma_mon, g.ten_mon || g.ma_mon]));
+    for (const [code, color] of subjectColors) {
+      const item = document.createElement("span");
+      item.className = "legend-item";
+      item.title = `${code} - ${nameOf.get(code) || ""}`;
+      const dot = document.createElement("span");
+      dot.className = "subj-dot";
+      dot.style.setProperty("--subj", color);
+      item.append(dot, ` ${nameOf.get(code) || code}`);
+      wrap.appendChild(item);
+    }
+  }
+
   function buildMatrixBand(groups, weeksSlice, startWeekNumber) {
     const cellMap = new Map();
     for (let wIdx = 0; wIdx < weeksSlice.length; wIdx++) {
@@ -1475,6 +1513,7 @@
             if (!list.some((e) => e.groupKey === groupKey)) {
               list.push({
                 groupKey,
+                color: subjectColors.get(grp.ma_mon),
                 title: `${grp.ten_mon || grp.ma_mon} (${grp.ma_mon} · N${grp.nhom_to}${grp.to ? "-T" + grp.to : ""}) · Tiết ${p} (${hour}h) · ${grp.phong || grp.co_so || ""} · GV: ${lecText}`
               });
             }
@@ -1542,6 +1581,7 @@
           const entries = cellMap.get(`${wIdx}|${d}|${hour}`);
           if (entries?.length === 1) {
             td.classList.add("slot-ok");
+            if (entries[0].color) td.style.setProperty("--subj", entries[0].color);
             td.textContent = "v";
             td.title = entries[0].title;
           } else if (entries?.length > 1) {
@@ -1563,6 +1603,8 @@
     shownPlanGroups = groups || [];
     updateStarPlanBtn();
     highlightSelectedRows();
+    buildSubjectColors(groups);
+    renderSubjectLegend(groups);
     const container = $("matrixContainer");
     container.replaceChildren();
     currentWeeks = getScheduleWeeks(rawNhomTo.length ? rawNhomTo : groups);
@@ -1589,6 +1631,13 @@
       row.className = "summary-item";
       const lecText = Array.isArray(group.lecturers) ? (group.lecturers.join(", ") || "Chưa rõ") : (group.lecturers || "Chưa rõ");
       row.textContent = `${group.ten_mon || group.ma_mon} - ${group.nhom_to}${group.to ? " - " + group.to : " -"} - `;
+      const color = subjectColors.get(group.ma_mon);
+      if (color) {
+        const dot = document.createElement("span");
+        dot.className = "subj-dot";
+        dot.style.setProperty("--subj", color);
+        row.prepend(dot);
+      }
       const lecturer = document.createElement("span");
       lecturer.className = "gv-tag";
       lecturer.textContent = lecText;
