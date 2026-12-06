@@ -386,17 +386,17 @@
       }
       @media (max-width: 640px) { .fx { grid-template-columns: minmax(0, 1fr); } }
       .fx-col { padding: 12px; min-width: 0; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid #f1f3f5; }
-      .fx-col:nth-child(2) { border-right: none; }
-      .fx-col.fx-wide { grid-column: 1 / -1; border-right: none; border-top: 1px solid #f1f3f5; }
+      .fx-col:nth-child(2n) { border-right: none; }
+      .fx-col:nth-child(n+3) { border-top: 1px solid #f1f3f5; }
+      @media (max-width: 640px) { .fx-col { border-right: none; } .fx-col:nth-child(n+2) { border-top: 1px solid #f1f3f5; } }
       .fx-note { font-size: 11px; color: #868e96; line-height: 1.4; }
-      .analysis-card { border: 1px solid #e9ecef; border-radius: 6px; padding: 8px 10px; background: #fff; }
-      .analysis-head { font-size: 12.5px; font-weight: 700; color: #212529; margin-bottom: 4px; }
-      .analysis-head small { font-weight: 600; color: #1c7ed6; margin-left: 6px; }
+      .fx-title small.analysis-score { font-weight: 700; color: #1c7ed6; font-size: 12px; }
       .analysis-row.off .analysis-name { color: #adb5bd; }
-      .lec-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 14px; max-height: 300px; }
-      .lec-group-title { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: #343a40; margin-bottom: 3px; }
-      .lec-count { margin-left: auto; font-size: 11px; font-weight: 600; color: #2b8a3e; white-space: nowrap; }
-      .lec-count.warn { color: #e67700; }
+      .lec-groups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; max-height: 300px; }
+      .lec-group { border: 1px solid #e9ecef; border-radius: 6px; padding: 5px 7px; background: #fcfcfd; max-width: 100%; }
+      .lec-group-title { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: #343a40; margin-bottom: 4px; }
+      .lec-count { font-size: 10.5px; font-weight: 600; color: #2b8a3e; background: #ebfbee; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+      .lec-count.warn { color: #e67700; background: #fff4e6; }
       .lec-count.zero { color: #fff; background: #c92a2a; border-radius: 4px; padding: 0 5px; }
       .pill.pref { background: #2b8a3e; border-color: #2b8a3e; color: #fff; }
       .lec-legend { font-weight: 700; border-radius: 3px; padding: 0 4px; color: #fff; }
@@ -496,12 +496,6 @@
           <div id="priorityChips"></div>
         </div>
         <div id="selectedDetails" class="summary-list"></div>
-        <div class="analysis-card">
-          <div class="analysis-head">Phân tích điểm <small id="analysisMeta"></small></div>
-          <div id="analysisList" class="analysis-list">
-            <span class="analysis-empty">Bấm nút Lọc hoặc chọn nhóm trên bảng để xem phân tích điểm.</span>
-          </div>
-        </div>
         <div id="diagnosisCard" class="diagnosis-card" hidden></div>
 
         <div id="dataStatus" class="status-bar" role="status"></div>
@@ -537,11 +531,18 @@
               <div id="softList" class="soft-list"></div>
             </section>
 
-            <section class="fx-col fx-wide">
+            <section class="fx-col">
               <div class="fx-title"><span class="fx-step">3</span>Giảng viên theo môn
                 <small>bấm tên: <span class="lec-legend pref">ưu tiên</span> → <span class="lec-legend excl">loại</span> → bỏ chọn</small></div>
               <div id="lecturerBySubject" class="lec-groups"></div>
               <div id="excludeLecturerChips" class="chips"></div>
+            </section>
+
+            <section class="fx-col">
+              <div class="fx-title"><span class="fx-step">4</span>Phân tích điểm <small id="analysisMeta" class="analysis-score"></small></div>
+              <div id="analysisList" class="analysis-list">
+                <span class="analysis-empty">Bấm nút Lọc hoặc chọn nhóm trên bảng để xem phân tích điểm.</span>
+              </div>
             </section>
           </div>
           <div class="fx-footer">
@@ -1002,6 +1003,7 @@
       }
 
       const group = document.createElement("div");
+      group.className = "lec-group";
       const title = document.createElement("div");
       title.className = "lec-group-title";
       title.append(document.createTextNode(code));
