@@ -20,14 +20,21 @@
 
   let rawNhomTo = [];
   let uniqueSubjects = [];
-  let selectedSubjectCodes = new Set();
   let webSelectedGroups = [];
+  // Các lớp tín chỉ (dòng của bảng ĐKMH) đã gắn sao, khóa "MÃ MH|NHÓM|TỔ", theo thứ tự gắn sao.
+  let starredKeys = [];
+  // Mã các môn đang hiện trong bảng "Danh sách môn học mở đăng ký". API trả về mọi môn,
+  // còn ĐIỀU KIỆN LỌC do trang tự lọc phía trình duyệt, nên danh sách "Chọn môn" bám theo bảng.
+  let tableSubjects = { codes: null, partial: false, filter: "", signature: "" };
+  // Môn trong bảng nhưng tạm bỏ qua khi xếp lịch (do áp dụng gợi ý "bỏ môn"); xoá khi bảng đổi.
+  let droppedSubjectCodes = new Set();
   let pinnedSubjectCodes = new Set();
   let validSchedules = [];
   let currentPlanIndex = 0;
   let currentWeeks = [];
   let constraintsState = Core.defaultConstraints();
-  let softPriorityOrder = ["weekend", "gaps"];
+  constraintsState.soft.preferDaysOff = [7, 8];
+  let softPriorityOrder = ["daysOff", "gaps"];
   let courseCatalog = [], undoStates = [], stateVersion = 0, solveController;
   let dataFetchedAt = 0, partialData = false;
   let isCollapsed = false;
@@ -36,10 +43,20 @@
     return PERIOD_TIMES?.[period]?.start?.[0] ?? null;
   }
 
+  // Tiêu chí đang bật VÀ thực sự có tác dụng (VD: "Tránh tiết" chưa chọn tiết nào thì không tính).
+  // Chỉ các tiêu chí này mới được chia trọng số, để tiêu chí rỗng không làm loãng các tiêu chí khác.
+  // "Ưu tiên giảng viên" không hiện ở mục ②: tự bật khi có GV được chọn ưu tiên (xanh) ở mục ③,
+  // luôn xếp sau cùng (ít quan trọng nhất) so với các tiêu chí ở ②.
+  function activeSoftOrder() {
+    const order = softPriorityOrder.filter((key) => key !== "preferredLecturer" && Core.softCriterionActive(key, constraintsState));
+    if (Core.softCriterionActive("preferredLecturer", constraintsState)) order.push("preferredLecturer");
+    return order;
+  }
+
   function syncSoftWeightsFromOrder() {
     const weights = {};
     for (const key of Object.keys(Core.defaultConstraints().soft.weights)) weights[key] = 0;
-    softPriorityOrder.forEach((key, idx) => {
+    activeSoftOrder().forEach((key, idx) => {
       weights[key] = PRIORITY_WEIGHTS[Math.min(idx, PRIORITY_WEIGHTS.length - 1)];
     });
     constraintsState.soft.weights = weights;
@@ -112,6 +129,8 @@
       .nav-bar { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #212529; flex-wrap: wrap; }
       .nav-bar button { padding: 4px 10px; border: 1px solid #ced4da; background: #fff; color: #212529; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 500; }
       .nav-bar button:hover { background: #f8f9fa; }
+      .plan-nav { justify-content: center; font-size: 12.5px; padding: 6px 8px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+      .fx-footer #clearAllBtn { padding: 6px 12px; font-size: 12px; margin: 0; width: auto; }
       .legend { display: flex; align-items: center; gap: 12px; font-size: 12px; color: #495057; flex-wrap: wrap; }
       .legend-item { display: inline-flex; align-items: center; gap: 4px; }
       .dot { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
@@ -225,16 +244,6 @@
         border-bottom: 1px solid #ffe3e3;
         user-select: none;
       }
-      .tools-grid {
-        padding: 10px;
-        display: grid;
-        grid-template-columns: 320px minmax(0, 1fr);
-        gap: 10px;
-      }
-      @media (max-width: 900px) {
-        .tools-grid { grid-template-columns: minmax(0, 1fr); }
-      }
-      .panel { background: #fff; border: 1px solid #dee2e6; border-radius: 6px; padding: 10px; min-width: 0; }
       input[type="text"], select {
         width: 100%;
         padding: 6px 10px;
@@ -246,67 +255,11 @@
         margin-bottom: 6px;
       }
 
-      .subject-tags-bar {
-        padding: 10px 10px 0;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
-      .subject-tags-wrap {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 5px;
-        flex: 1;
-        min-width: 0;
-      }
-      .subject-tags-label { font-size: 12.5px; font-weight: 700; color: #212529; }
-      #subjectTags { display: flex; flex-wrap: wrap; gap: 5px; }
-      .subject-tag {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        border-radius: 4px;
-        padding: 3px 8px;
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .subject-tag.free { color: #14532d; background: #ebfbee; border: 1px solid #8ce99a; }
-      .subject-tag.pinned { color: #92400e; background: #fff9db; border: 1px solid #fcc419; }
-      .subject-tag button {
-        background: transparent;
-        border: none;
-        padding: 0 2px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 700;
-        line-height: 1;
-        color: inherit;
-      }
-      .subject-tag .tag-remove:hover { opacity: 0.7; }
-      .subject-tags-empty { font-size: 12px; color: #868e96; font-style: italic; }
-      .filter-run-wrap { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
       #filterHint { font-size: 12px; color: #b91c1c; font-weight: 600; }
       #applyFilterBtn { width: auto; padding: 6px 18px; font-size: 12.5px; margin: 0; }
 
-      .course-list { max-height: 260px; overflow-y: auto; border: 1px solid #f1f3f5; border-radius: 4px; padding: 3px; }
-      .course-item { display: flex; align-items: flex-start; gap: 6px; padding: 5px; border-bottom: 1px solid #f1f3f5; font-size: 12px; cursor: pointer; }
-      .course-item:hover { background: #f8f9fa; }
-      .course-meta { display: block; color: #868e96; font-size: 11px; margin-top: 1px; }
-      .chk-row { font-size: 12px; margin-bottom: 4px; display: flex; align-items: center; gap: 5px; cursor: pointer; }
 
-      .right-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-      .filter-box { background: #fff; border: 1px solid #dee2e6; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-      .filter-box-title { font-size: 12.5px; font-weight: 700; color: #212529; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-      .filter-box-title small { font-weight: 500; color: #868e96; font-size: 11.5px; }
 
-      .builder-row { display: grid; grid-template-columns: 185px 1fr auto; gap: 6px; align-items: center; }
-      .builder-row.no-value { grid-template-columns: 1fr auto; }
-      .builder-row select, .builder-row input { margin: 0; }
-      .builder-row button { width: auto; padding: 6px 12px; margin: 0; white-space: nowrap; }
-      @media (max-width: 640px) { .builder-row { grid-template-columns: 1fr; } }
 
       button.primary { width: 100%; padding: 6px 10px; background: #b91c1c; color: #fff; border: none; border-radius: 4px; font-weight: 600; font-size: 12px; cursor: pointer; }
       button.primary:hover { background: #991b1b; }
@@ -378,52 +331,6 @@
       }
       .diagnosis-row:first-of-type { border-top: none; }
       .diagnosis-text { flex: 1; min-width: 0; }
-      .active-filters-bar {
-        padding: 6px 10px 0;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 5px;
-      }
-      .active-filters-bar[hidden] { display: none; }
-      #activeFilterTags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 5px;
-        flex: 1;
-        min-width: 0;
-      }
-      .filter-summary-tag {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        border-radius: 4px;
-        padding: 2px 7px;
-        font-size: 11.5px;
-        font-weight: 500;
-      }
-      .filter-summary-tag.hard {
-        color: #b91c1c;
-        background: #fff5f5;
-        border: 1px solid #ffc9c9;
-      }
-      .filter-summary-tag.soft {
-        color: #1864ab;
-        background: #e7f5ff;
-        border: 1px solid #a5d8ff;
-      }
-      .filter-summary-tag button {
-        background: transparent;
-        border: none;
-        padding: 0 2px;
-        cursor: pointer;
-        color: inherit;
-        font-size: 12px;
-        font-weight: 700;
-        line-height: 1;
-      }
-      .filter-summary-tag button:disabled { opacity: 0.3; cursor: not-allowed; }
-      .filter-summary-tag button:hover:not(:disabled) { opacity: 0.7; }
       .analysis-list {
         display: flex;
         flex-direction: column;
@@ -449,32 +356,174 @@
       .analysis-penalty { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
       .analysis-penalty.zero { color: #14532d; }
       .analysis-penalty.neg { color: #b91c1c; }
+      .priority-bar {
+        border: 1px solid #dee2e6;
+        border-radius: 6px;
+        background: #f8f9fa;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .priority-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .priority-label { font-size: 12.5px; font-weight: 700; color: #212529; white-space: nowrap; }
+      .priority-hint { font-size: 11.5px; color: #868e96; }
+      #priorityChips { display: flex; flex-wrap: wrap; gap: 5px; }
+      #priorityChips:empty { display: none; }
+      .priority-chip {
+        display: inline-flex; align-items: center; gap: 4px;
+        border-radius: 4px; padding: 3px 4px 3px 8px;
+        font-size: 12px; font-weight: 600;
+        color: #92400e; background: #fff9db; border: 1px solid #fcc419;
+      }
+      .priority-chip .chip-rank { color: #f59f00; font-weight: 700; }
+      .priority-chip button {
+        background: transparent; border: none; padding: 0 3px; cursor: pointer;
+        color: inherit; font-size: 12px; font-weight: 700; line-height: 1;
+      }
+      .priority-chip button:hover:not(:disabled) { opacity: 0.6; }
+      .priority-chip button:disabled { opacity: 0.25; cursor: default; }
+      .nav-bar .star-plan-btn { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; font-weight: 700; color: #92400e; background: #fff9db; border: 1px solid #fcc419; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+      .nav-bar .star-plan-btn:hover { background: #fff3bf; }
+      .nav-bar .star-plan-btn.on { color: #fff; background: #f59f00; border-color: #f59f00; }
+      .legend .dot-star { background: #fab005; border: 1px solid #f59f00; }
+
+      /* ===== Bộ lọc (thiết kế mới) ===== */
+      details.tools-drawer { background: #fff; }
+      details.tools-drawer > summary { display: flex; align-items: center; gap: 6px; }
+      .fx {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0;
+        border-bottom: 1px solid #e9ecef;
+      }
+      @media (max-width: 640px) { .fx { grid-template-columns: minmax(0, 1fr); } }
+      .fx-col { padding: 12px; min-width: 0; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid #f1f3f5; }
+      .fx-col:nth-child(2) { border-right: none; }
+      .fx-col.fx-wide { grid-column: 1 / -1; border-right: none; border-top: 1px solid #f1f3f5; }
+      .fx-note { font-size: 11px; color: #868e96; line-height: 1.4; }
+      .analysis-card { border: 1px solid #e9ecef; border-radius: 6px; padding: 8px 10px; background: #fff; }
+      .analysis-head { font-size: 12.5px; font-weight: 700; color: #212529; margin-bottom: 4px; }
+      .analysis-head small { font-weight: 600; color: #1c7ed6; margin-left: 6px; }
+      .analysis-row.off .analysis-name { color: #adb5bd; }
+      .lec-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 14px; max-height: 300px; }
+      .lec-group-title { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: #343a40; margin-bottom: 3px; }
+      .lec-count { margin-left: auto; font-size: 11px; font-weight: 600; color: #2b8a3e; white-space: nowrap; }
+      .lec-count.warn { color: #e67700; }
+      .lec-count.zero { color: #fff; background: #c92a2a; border-radius: 4px; padding: 0 5px; }
+      .pill.pref { background: #2b8a3e; border-color: #2b8a3e; color: #fff; }
+      .lec-legend { font-weight: 700; border-radius: 3px; padding: 0 4px; color: #fff; }
+      .lec-legend.pref { background: #2b8a3e; }
+      .lec-legend.excl { background: #b91c1c; }
+      .chip.pref { color: #2b8a3e; background: #ebfbee; border-color: #b2f2bb; }
+      .pill:disabled { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
+      .soft-off { font-size: 10.5px; font-weight: 600; color: #e67700; background: #fff4e6; border-radius: 4px; padding: 1px 5px; flex: none; }
+      .fx-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: #212529; flex-wrap: wrap; }
+      .fx-title small { font-weight: 500; color: #868e96; font-size: 11px; }
+      .fx-step {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 20px; height: 20px; border-radius: 50%;
+        background: #b91c1c; color: #fff; font-size: 11px; font-weight: 700; flex: none;
+      }
+      .fx-field { display: flex; flex-direction: column; gap: 5px; }
+      .fx-field input[type="text"] { margin: 0; }
+      .fx-label { font-size: 11.5px; font-weight: 600; color: #495057; text-transform: uppercase; letter-spacing: 0.02em; }
+      .lec-groups { overflow-y: auto; border: 1px solid #f1f3f5; border-radius: 6px; padding: 6px; }
+      .lec-groups:empty { display: none; }
+      .lec-group-title small { font-weight: 500; color: #868e96; }
+      .lec-empty { font-size: 11.5px; color: #868e96; font-style: italic; }
+
+      .pills { display: flex; flex-wrap: wrap; gap: 4px; }
+      .pill {
+        border: 1px solid #ced4da; background: #fff; color: #495057;
+        border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600;
+        cursor: pointer; line-height: 1.4; min-width: 32px; text-align: center;
+      }
+      .pill:hover { border-color: #adb5bd; background: #f8f9fa; }
+      .pill.on { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+      .pill.soft.on { background: #1c7ed6; border-color: #1c7ed6; }
+      .pill.small { padding: 2px 7px; min-width: 26px; font-size: 11.5px; }
+
+      .fx-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; user-select: none; }
+      .fx-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+      .fx-knob { position: relative; width: 32px; height: 18px; border-radius: 999px; background: #ced4da; transition: background .15s; flex: none; }
+      .fx-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+      .fx-switch input:checked + .fx-knob { background: #b91c1c; }
+      .fx-switch input:checked + .fx-knob::after { transform: translateX(14px); }
+      .fx-switch input:focus-visible + .fx-knob { outline: 2px solid #1c7ed6; outline-offset: 2px; }
+
+      .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .chips:empty { display: none; }
+      .chip { display: inline-flex; align-items: center; gap: 3px; border-radius: 4px; padding: 2px 4px 2px 8px; font-size: 11.5px; font-weight: 600; color: #b91c1c; background: #fff5f5; border: 1px solid #ffc9c9; }
+      .chip.soft { color: #1864ab; background: #e7f5ff; border-color: #a5d8ff; }
+      .chip button { background: none; border: none; cursor: pointer; color: inherit; font-weight: 700; padding: 0 3px; font-size: 12px; }
+
+      .soft-list { display: flex; flex-direction: column; gap: 6px; }
+      .soft-item { border: 1px solid #e9ecef; border-radius: 6px; padding: 7px 8px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+      .soft-item.on { border-color: #a5d8ff; background: #f3f9ff; }
+      .soft-head { display: flex; align-items: center; gap: 7px; }
+      .soft-head label { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; cursor: pointer; font-size: 12.5px; font-weight: 600; color: #343a40; }
+      .soft-item:not(.on) .soft-head label { color: #868e96; font-weight: 500; }
+      .soft-head input[type="checkbox"] { margin: 0; accent-color: #1c7ed6; }
+      .soft-rank { font-size: 11px; font-weight: 700; color: #fff; background: #1c7ed6; border-radius: 4px; padding: 1px 5px; flex: none; }
+      .soft-move { display: inline-flex; gap: 2px; }
+      .soft-move button { border: 1px solid #ced4da; background: #fff; border-radius: 4px; width: 22px; height: 20px; padding: 0; font-size: 10px; cursor: pointer; color: #495057; }
+      .soft-move button:disabled { opacity: .35; cursor: default; }
+      .soft-body { padding-left: 22px; display: flex; flex-direction: column; gap: 5px; }
+      .soft-body input[type="text"] { margin: 0; }
+      .soft-note { font-size: 11px; color: #868e96; }
+
+      .fx-footer {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        padding: 9px 12px; background: #fff;
+        position: sticky; bottom: 0; z-index: 1;
+      }
+      .fx-summary { font-size: 12px; color: #495057; flex: 1; min-width: 0; }
+      .fx-footer #filterHint { font-size: 12px; color: #b91c1c; font-weight: 600; }
+      .fx-footer #applyFilterBtn { width: auto; padding: 8px 22px; font-size: 13px; margin: 0; border-radius: 6px; }
+      .fx-footer #undoConstraints { padding: 6px 10px; font-size: 12px; }
     </style>
 
     <div id="inlineShell">
       <div class="shell-header">
         <h3>PTIT Scheduler</h3>
         <div class="header-right">
-          <button id="clearAllBtn" class="header-btn">Xóa chọn</button>
           <button id="toggleCollapse" class="header-btn" title="Thu gọn / Mở rộng">Thu gọn ▲</button>
         </div>
       </div>
 
       <div class="shell-body">
-        <div class="top-bar">
-          <div class="nav-bar">
-            <button id="prevPlan">&lt; Trước</button>
-            <span id="planInfo">Bấm trực tiếp vào nhóm lớp trong bảng ĐKMH để xem lịch</span>
-            <button id="nextPlan">Sau &gt;</button>
+        <div class="priority-bar">
+          <div class="priority-head">
+            <span class="priority-label">★ Lớp ưu tiên:</span>
+            <span class="priority-hint" id="starHint">Bấm ☆ ở bên phải mỗi dòng trong bảng "Danh sách môn học mở đăng ký" để đưa lớp đó lên đầu bảng.</span>
+            <button id="clearStarsBtn" class="secondary" hidden>Bỏ hết sao</button>
           </div>
+          <div id="priorityChips"></div>
+        </div>
+
+        <div class="top-bar">
           <div class="legend">
             <span class="legend-item"><span class="dot dot-ok"></span> Đã chọn (v)</span>
             <span class="legend-item"><span class="dot dot-conflict"></span> Trùng lịch (x)</span>
+            <span class="legend-item"><span class="dot dot-star"></span> Lớp ưu tiên (★)</span>
           </div>
         </div>
 
         <div id="matrixContainer"></div>
+        <div class="nav-bar plan-nav">
+          <button id="prevPlan">&lt; Trước</button>
+          <span id="planInfo">Bấm trực tiếp vào nhóm lớp trong bảng ĐKMH để xem lịch</span>
+          <button id="nextPlan">Sau &gt;</button>
+          <button id="starPlanBtn" class="star-plan-btn" hidden>☆ Gắn sao phương án này</button>
+        </div>
         <div id="selectedDetails" class="summary-list"></div>
+        <div class="analysis-card">
+          <div class="analysis-head">Phân tích điểm <small id="analysisMeta"></small></div>
+          <div id="analysisList" class="analysis-list">
+            <span class="analysis-empty">Bấm nút Lọc hoặc chọn nhóm trên bảng để xem phân tích điểm.</span>
+          </div>
+        </div>
         <div id="diagnosisCard" class="diagnosis-card" hidden></div>
 
         <div id="dataStatus" class="status-bar" role="status"></div>
@@ -486,76 +535,43 @@
 
         <details class="tools-drawer" open>
           <summary id="filterDrawerSummary">Bộ lọc</summary>
-          <div class="subject-tags-bar">
-            <div class="subject-tags-wrap">
-              <span class="subject-tags-label">Môn đã chọn:</span>
-              <div id="subjectTags"></div>
-            </div>
-            <div class="filter-run-wrap">
-              <span id="filterHint"></span>
-              <button id="applyFilterBtn" class="primary">Lọc</button>
-            </div>
+          <div class="fx">
+            <section class="fx-col">
+              <div class="fx-title"><span class="fx-step">1</span>Bắt buộc <small>không đạt sẽ bị loại</small></div>
+              <label class="fx-switch"><input type="checkbox" id="onlyAvailable" checked /><span class="fx-knob"></span>Chỉ lớp còn chỗ</label>
+              <div class="fx-field">
+                <div class="fx-label">Nghỉ hẳn</div>
+                <div id="forbiddenDaysPills" class="pills"></div>
+              </div>
+              <div class="fx-field">
+                <div class="fx-label">Tối đa ngày lên trường / tuần</div>
+                <div id="maxDaysPills" class="pills"></div>
+              </div>
+              <div class="fx-field">
+                <div class="fx-label">Tối đa tiết / ngày</div>
+                <div id="maxPeriodsPills" class="pills"></div>
+              </div>
+              <div class="fx-note">Buổi tối online (phòng TRANS, từ tiết 13) không tính là lên trường: không tính vào hai giới hạn trên, số tiết trống và số ngày học.</div>
+            </section>
+
+            <section class="fx-col">
+              <div class="fx-title"><span class="fx-step">2</span>Ưu tiên <small>bật tiêu chí · ▲▼ đổi thứ tự, #1 quan trọng nhất</small></div>
+              <div id="softList" class="soft-list"></div>
+            </section>
+
+            <section class="fx-col fx-wide">
+              <div class="fx-title"><span class="fx-step">3</span>Giảng viên theo môn
+                <small>bấm tên: <span class="lec-legend pref">ưu tiên</span> → <span class="lec-legend excl">loại</span> → bỏ chọn</small></div>
+              <div id="lecturerBySubject" class="lec-groups"></div>
+              <div id="excludeLecturerChips" class="chips"></div>
+            </section>
           </div>
-          <div id="activeFiltersBar" class="active-filters-bar" hidden>
-            <span class="subject-tags-label">Đang lọc:</span>
-            <div id="activeFilterTags"></div>
-          </div>
-          <div class="tools-grid">
-            <div class="panel">
-              <input type="text" id="searchInput" placeholder="Tìm mã môn hoặc tên môn..." />
-              <div id="courseList" class="course-list"></div>
-            </div>
-
-            <div class="right-stack">
-              <div class="filter-box">
-                <div class="filter-box-title">
-                  <span>Lọc cứng <small>(bắt buộc — không đạt sẽ loại)</small></span>
-                  <label class="chk-row" style="margin:0"><input type="checkbox" id="onlyAvailable" checked /> Chỉ lớp còn chỗ</label>
-                </div>
-                <div class="builder-row">
-                  <select id="hardFilterType" aria-label="Loại lọc cứng">
-                    <option value="forbiddenDays">Nghỉ hẳn thứ</option>
-                    <option value="maxDaysPerWeek">Tối đa ngày/tuần</option>
-                    <option value="maxPeriodsPerDay">Tối đa tiết/ngày</option>
-                    <option value="excludeLecturers">Loại giảng viên</option>
-                  </select>
-                  <select id="hardFilterSelect" aria-label="Giá trị lọc cứng"></select>
-                  <input type="text" id="hardFilterText" list="lecturerDatalist" placeholder="Nhập tên giảng viên..." hidden />
-                  <button id="addHardFilterBtn" class="primary">+ Thêm</button>
-                </div>
-                <datalist id="lecturerDatalist"></datalist>
-              </div>
-
-              <div class="filter-box">
-                <div class="filter-box-title">
-                  <span>Lọc mềm <small>(đổi ưu tiên #1 → sau bằng ‹ › ở thanh Đang lọc)</small></span>
-                  <button id="undoConstraints" class="secondary">Hoàn tác</button>
-                </div>
-                <div id="softBuilderRow" class="builder-row no-value">
-                  <select id="softFilterType" aria-label="Loại lọc mềm">
-                    <option value="gaps">Ít tiết trống giữa buổi</option>
-                    <option value="weekend">Nghỉ cuối tuần (T7, CN)</option>
-                    <option value="daysOnCampus">Học ít ngày nhất trong tuần</option>
-                    <option value="avoidPeriods">Tránh tiết...</option>
-                    <option value="preferDaysOff">Ưu tiên nghỉ thứ...</option>
-                    <option value="preferLecturers">Ưu tiên giảng viên...</option>
-                  </select>
-                  <select id="softFilterSelect" aria-label="Chọn thứ muốn nghỉ" hidden></select>
-                  <input type="text" id="softFilterText" list="lecturerDatalist" placeholder="Nhập tên giảng viên..." hidden />
-                  <button id="addSoftFilterBtn" class="primary">+ Thêm</button>
-                </div>
-              </div>
-
-              <div class="filter-box">
-                <div class="filter-box-title">
-                  <span>Bảng phân tích</span>
-                  <small id="analysisMeta"></small>
-                </div>
-                <div id="analysisList" class="analysis-list">
-                  <span class="analysis-empty">Bấm nút Lọc hoặc chọn nhóm trên bảng để xem phân tích điểm.</span>
-                </div>
-              </div>
-            </div>
+          <div class="fx-footer">
+            <button id="undoConstraints" class="secondary" title="Hoàn tác thay đổi điều kiện gần nhất">↶ Hoàn tác</button>
+            <span id="filterSummaryText" class="fx-summary"></span>
+            <span id="filterHint"></span>
+            <button id="clearAllBtn" class="secondary" title="Bỏ ghim mọi nhóm đã bấm trên bảng ĐKMH">Xóa chọn</button>
+            <button id="applyFilterBtn" class="primary">Lọc · Xếp lịch</button>
           </div>
         </details>
       </div>
@@ -657,272 +673,516 @@
     $("toggleCollapse").textContent = isCollapsed ? "Mở rộng ▼" : "Thu gọn ▲";
   });
 
+  // ===== Lớp ưu tiên: gắn sao từng dòng (lớp tín chỉ) của bảng ĐKMH =====
+  const STAR_CLASS = "ptit-star-btn";
+
+  function saveStars() {
+    chrome.storage.local.set({ starredGroups: starredKeys });
+  }
+
+  function toggleStar(key) {
+    const wasStarred = starredKeys.includes(key);
+    starredKeys = wasStarred ? starredKeys.filter((k) => k !== key) : starredKeys.concat(key);
+    saveStars();
+    renderPriorityChips();
+    reorderTableRows(!wasStarred);
+  }
+
+  function moveStar(index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= starredKeys.length) return;
+    [starredKeys[index], starredKeys[target]] = [starredKeys[target], starredKeys[index]];
+    saveStars();
+    renderPriorityChips();
+    reorderTableRows(true);
+  }
+
+  function starLabel(key) {
+    const [ma, nhom, to] = key.split("|");
+    const raw = rawNhomTo.find((g) => g.ma_mon === ma && g.nhom_to === nhom && (g.to || "") === (to || ""));
+    const name = raw?.ten_mon ? ` ${raw.ten_mon}` : "";
+    return `${ma}${name} · Nhóm ${nhom}${to ? ` · Tổ ${to}` : ""}`;
+  }
+
+  function renderPriorityChips() {
+    const wrap = $("priorityChips");
+    wrap.replaceChildren();
+    $("clearStarsBtn").hidden = starredKeys.length === 0;
+    updateStarPlanBtn();
+    starredKeys.forEach((key, idx) => {
+      const chip = document.createElement("span");
+      chip.className = "priority-chip";
+      const rank = document.createElement("span");
+      rank.className = "chip-rank";
+      rank.textContent = `★${idx + 1}`;
+      const label = document.createElement("span");
+      label.textContent = starLabel(key);
+
+      const mkBtn = (text, title, onClick, disabled = false) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.title = title;
+        b.disabled = disabled;
+        b.addEventListener("click", onClick);
+        return b;
+      };
+      chip.append(
+        rank, label,
+        mkBtn("‹", "Đẩy lên trước", () => moveStar(idx, -1), idx === 0),
+        mkBtn("›", "Đẩy ra sau", () => moveStar(idx, 1), idx === starredKeys.length - 1),
+        mkBtn("×", "Bỏ sao", () => toggleStar(key))
+      );
+      wrap.appendChild(chip);
+    });
+  }
+
+  // ----- Gắn sao cả phương án đang xem trên ma trận -----
+  let shownPlanGroups = [];
+
+  function planStarKeys(groups) {
+    const exists = (key) => {
+      const [ma, nhom, to] = key.split("|");
+      return !rawNhomTo.length || rawNhomTo.some((g) => g.ma_mon === ma && g.nhom_to === nhom && (g.to || "") === (to || ""));
+    };
+    const keys = [];
+    for (const g of groups || []) {
+      // Nhóm lý thuyết + tổ thực hành được gộp thành một lựa chọn: gắn sao cả hai dòng của bảng.
+      const ids = Array.isArray(g.sourceIds) && g.sourceIds.length
+        ? g.sourceIds
+        : [`${g.ma_mon}|${g.nhom_to}|${g.to || ""}`];
+      for (const id of ids) if (exists(id) && !keys.includes(id)) keys.push(id);
+    }
+    return keys;
+  }
+
+  function updateStarPlanBtn() {
+    const btn = $("starPlanBtn");
+    const keys = planStarKeys(shownPlanGroups);
+    btn.hidden = keys.length === 0;
+    const all = keys.length > 0 && keys.every((k) => starredKeys.includes(k));
+    btn.classList.toggle("on", all);
+    btn.textContent = all ? "★ Bỏ sao phương án này" : "☆ Gắn sao phương án này";
+    btn.title = all
+      ? "Bỏ sao các lớp của phương án đang xem (các dòng trở về vị trí cũ trong bảng)"
+      : `Gắn sao ${keys.length} lớp của phương án đang xem để đưa lên đầu bảng ĐKMH`;
+  }
+
+  $("starPlanBtn").addEventListener("click", () => {
+    const keys = planStarKeys(shownPlanGroups);
+    if (!keys.length) return;
+    const all = keys.every((k) => starredKeys.includes(k));
+    starredKeys = all
+      ? starredKeys.filter((k) => !keys.includes(k))
+      : starredKeys.concat(keys.filter((k) => !starredKeys.includes(k)));
+    saveStars();
+    renderPriorityChips();
+    reorderTableRows(!all);
+  });
+
+  $("clearStarsBtn").addEventListener("click", () => {
+    starredKeys = [];
+    saveStars();
+    renderPriorityChips();
+    reorderTableRows();
+  });
+
+  // Nút sao gắn vào ô cuối của mỗi dòng (bên phải). Bắt click ở pha capture và chặn lan truyền
+  // để trang không coi đó là bấm vào dòng / tick ô CHỌN.
+  function stopStarEvent(e) {
+    if (!(e.target instanceof Element) || !e.target.closest("." + STAR_CLASS)) return;
+    e.stopPropagation();
+    if (e.type === "click") {
+      e.preventDefault();
+      const key = e.target.closest("." + STAR_CLASS).dataset.key;
+      if (key) toggleStar(key);
+    }
+  }
+  for (const type of ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "dblclick"]) {
+    window.addEventListener(type, stopStarEvent, true);
+  }
+
+  function ensureStarButton(tr, key, starred) {
+    const cell = tr.cells[tr.cells.length - 1];
+    if (!cell) return;
+    let btn = cell.querySelector(":scope > ." + STAR_CLASS);
+    if (!btn) {
+      btn = document.createElement("span");
+      btn.className = STAR_CLASS;
+      btn.setAttribute("role", "button");
+      btn.style.cssText = "position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:20px;line-height:1;cursor:pointer;user-select:none;z-index:2;padding:2px 4px;";
+      if (getComputedStyle(cell).position === "static") cell.style.position = "relative";
+      if (!cell.style.paddingRight) cell.style.paddingRight = "34px";
+      cell.appendChild(btn);
+    }
+    if (btn.dataset.key !== key) btn.dataset.key = key;
+    const text = starred ? "★" : "☆";
+    if (btn.textContent !== text) {
+      btn.textContent = text;
+      btn.style.color = starred ? "#f59f00" : "#adb5bd";
+      btn.title = starred ? "Bỏ ưu tiên lớp này" : "Ưu tiên lớp này (đưa lên đầu bảng)";
+    }
+  }
+
+
   const weightLabels = {
     avoidPeriods: "Tránh tiết", weekend: "Nghỉ cuối tuần",
-    gaps: "Ít tiết trống", daysOnCampus: "Học ít ngày", preferredLecturer: "Giảng viên ưu tiên", daysOff: "Ngày muốn nghỉ"
+    gaps: "Ít tiết trống", daysOnCampus: "Học ít ngày", halfDays: "Ít buổi học", preferredLecturer: "Giảng viên ưu tiên", daysOff: "Ngày muốn nghỉ"
   };
 
-  let singleCampuses = [];
-  let allLecturerNames = [];
 
-  function populateDaySelect(selectEl) {
-    selectEl.replaceChildren();
-    for (const [val, label] of [[2, "Thứ 2"], [3, "Thứ 3"], [4, "Thứ 4"], [5, "Thứ 5"], [6, "Thứ 6"], [7, "Thứ 7"], [8, "Chủ nhật"]]) {
-      const opt = document.createElement("option");
-      opt.value = String(val);
-      opt.textContent = label;
-      selectEl.appendChild(opt);
-    }
+  const DAY_OPTIONS = [[2, "T2"], [3, "T3"], [4, "T4"], [5, "T5"], [6, "T6"], [7, "T7"], [8, "CN"]];
+  const MAX_DAYS_OPTIONS = [null, 2, 3, 4, 5, 6];
+  // PTIT học theo buổi 2–4 tiết: các mức theo số buổi (4 = một buổi, 8 = hai buổi).
+  const MAX_PERIODS_OPTIONS = [null, 4, 6, 8, 10];
+  const SOFT_DEFS = [
+    { key: "gaps", label: "Ít tiết trống giữa buổi" },
+    { key: "daysOnCampus", label: "Học ít ngày nhất trong tuần" },
+    { key: "halfDays", label: "Học ít buổi nhất (sáng / chiều)", note: "Buổi sáng = tiết 1–6, buổi chiều = tiết 7–12. Buổi tối online (TRANS) không tính." },
+    { key: "daysOff", label: "Ưu tiên nghỉ thứ", note: "Chọn các thứ muốn được nghỉ:" },
+    { key: "avoidPeriods", label: "Tránh tiết", note: "Chọn các tiết muốn tránh:" }
+  ];
+  const SOFT_KEYS = new Set(SOFT_DEFS.map((d) => d.key));
+  const FILTER_STORAGE_KEY = "filterSettings";
+  let filterSettingsLoaded = false;
+  let lastSavedFilter = "";
+  let autoSolveTimer = 0;
+
+  function makePill(text, on, onClick, extraClass = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `pill ${extraClass}${on ? " on" : ""}`.trim();
+    b.textContent = text;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.addEventListener("click", onClick);
+    return b;
   }
 
-  function refreshHardBuilderInput() {
-    const type = $("hardFilterType").value;
-    const select = $("hardFilterSelect");
-    const textInput = $("hardFilterText");
-    if (type === "excludeLecturers") {
-      select.hidden = true;
-      textInput.hidden = false;
-      textInput.value = "";
-      return;
-    }
-    select.hidden = false;
-    textInput.hidden = true;
-    select.replaceChildren();
-    let options = [];
-    if (type === "forbiddenDays") {
-      populateDaySelect(select);
-      return;
-    } else if (type === "maxDaysPerWeek") {
-      options = [1, 2, 3, 4, 5, 6].map((n) => [n, `${n} ngày/tuần`]);
-    } else if (type === "maxPeriodsPerDay") {
-      options = [2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, `${n} tiết/ngày`]);
-    }
-    for (const [val, label] of options) {
-      const opt = document.createElement("option");
-      opt.value = String(val);
-      opt.textContent = label;
-      select.appendChild(opt);
-    }
+  function makeChip(text, onRemove, extraClass = "") {
+    const chip = document.createElement("span");
+    chip.className = `chip ${extraClass}`.trim();
+    const label = document.createElement("span");
+    label.textContent = text;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "×";
+    btn.title = "Bỏ";
+    btn.addEventListener("click", onRemove);
+    chip.append(label, btn);
+    return chip;
   }
 
-  function populatePeriodSelect(selectEl) {
-    selectEl.replaceChildren();
-    for (let p = 1; p <= 14; p++) {
-      const h = periodToHour(p);
-      const opt = document.createElement("option");
-      opt.value = String(p);
-      opt.textContent = h != null ? `Tiết ${p} (${h}h)` : `Tiết ${p}`;
-      selectEl.appendChild(opt);
-    }
-  }
-
-  function refreshSoftBuilderInput() {
-    const type = $("softFilterType").value;
-    const row = $("softBuilderRow");
-    const select = $("softFilterSelect");
-    const textInput = $("softFilterText");
-    if (type === "preferDaysOff") {
-      row.classList.remove("no-value");
-      select.hidden = false;
-      textInput.hidden = true;
-      populateDaySelect(select);
-    } else if (type === "avoidPeriods") {
-      row.classList.remove("no-value");
-      select.hidden = false;
-      textInput.hidden = true;
-      populatePeriodSelect(select);
-    } else if (type === "preferLecturers") {
-      row.classList.remove("no-value");
-      select.hidden = true;
-      textInput.hidden = false;
-      textInput.value = "";
-    } else {
-      row.classList.add("no-value");
-      select.hidden = true;
-      textInput.hidden = true;
-    }
-  }
-
-  $("hardFilterType").addEventListener("change", refreshHardBuilderInput);
-  $("softFilterType").addEventListener("change", refreshSoftBuilderInput);
-
-  $("addHardFilterBtn").addEventListener("click", () => {
-    const type = $("hardFilterType").value;
-    if (type === "forbiddenDays") {
-      const day = Number($("hardFilterSelect").value);
-      if (!Number.isInteger(day) || constraintsState.hard.forbiddenDays.includes(day)) return;
-      saveUndo();
-      constraintsState.hard.forbiddenDays.push(day);
-    } else if (type === "maxDaysPerWeek") {
-      const n = Number($("hardFilterSelect").value);
-      if (!Number.isInteger(n)) return;
-      saveUndo();
-      constraintsState.hard.maxDaysPerWeek = n;
-    } else if (type === "maxPeriodsPerDay") {
-      const n = Number($("hardFilterSelect").value);
-      if (!Number.isInteger(n)) return;
-      saveUndo();
-      constraintsState.hard.maxPeriodsPerDay = n;
-    } else if (type === "excludeLecturers") {
-      const raw = $("hardFilterText").value.trim();
-      if (!raw) return;
-      const matches = Core.resolveLecturer(raw, allLecturerNames);
-      const resolved = matches[0]?.confidence >= 0.65 ? matches[0].name : raw;
-      if (constraintsState.hard.excludeLecturers.includes(resolved)) return;
-      saveUndo();
-      constraintsState.hard.excludeLecturers.push(resolved);
-      $("hardFilterText").value = "";
-    }
-    syncControls();
-    markFilterDirty();
-  });
-
-  $("addSoftFilterBtn").addEventListener("click", () => {
-    const type = $("softFilterType").value;
-    if (type === "preferDaysOff") {
-      const day = Number($("softFilterSelect").value);
-      if (!Number.isInteger(day)) return;
-      saveUndo();
-      if (!constraintsState.soft.preferDaysOff.includes(day)) constraintsState.soft.preferDaysOff.push(day);
-      if (!softPriorityOrder.includes("daysOff")) softPriorityOrder.push("daysOff");
-    } else if (type === "avoidPeriods") {
-      const period = Number($("softFilterSelect").value);
-      if (!Number.isInteger(period) || period < 1 || period > 14) return;
-      saveUndo();
-      if (!Array.isArray(constraintsState.soft.avoidPeriods)) constraintsState.soft.avoidPeriods = [];
-      if (!constraintsState.soft.avoidPeriods.includes(period)) {
-        constraintsState.soft.avoidPeriods.push(period);
-        constraintsState.soft.avoidPeriods.sort((a, b) => a - b);
-      }
-      if (!softPriorityOrder.includes("avoidPeriods")) softPriorityOrder.push("avoidPeriods");
-    } else if (type === "preferLecturers") {
-      const raw = $("softFilterText").value.trim();
-      if (!raw) return;
-      const matches = Core.resolveLecturer(raw, allLecturerNames);
-      const resolved = matches[0]?.confidence >= 0.65 ? matches[0].name : raw;
-      saveUndo();
-      if (!constraintsState.soft.preferLecturers.includes(resolved)) constraintsState.soft.preferLecturers.push(resolved);
-      if (!softPriorityOrder.includes("preferredLecturer")) softPriorityOrder.push("preferredLecturer");
-      $("softFilterText").value = "";
-    } else {
-      if (softPriorityOrder.includes(type)) return;
-      saveUndo();
-      softPriorityOrder.push(type);
-    }
+  // Mọi thay đổi điều kiện: lưu hoàn tác → đổi → tính lại trọng số → vẽ lại → tự xếp lịch lại.
+  function changeConstraints(mutator) {
+    saveUndo();
+    mutator();
     syncSoftWeightsFromOrder();
-    syncControls();
     markFilterDirty();
-  });
+    scheduleAutoSolve();
+  }
 
-  refreshHardBuilderInput();
-  refreshSoftBuilderInput();
+  function scheduleAutoSolve(delay = 450) {
+    clearTimeout(autoSolveTimer);
+    if (!courseCatalog.length || !getAllTaggedSubjectCodes().length) return;
+    $("filterHint").textContent = "Đang cập nhật…";
+    autoSolveTimer = setTimeout(() => runFilterSolve(), delay);
+  }
 
-  const constraintLabels = {
-    onlyAvailable: "Chỉ lớp còn chỗ", campuses: "Cơ sở", forbiddenDays: "Nghỉ thứ",
-    excludeLecturers: "Loại GV", maxDaysPerWeek: "Tối đa ngày/tuần",
-    maxPeriodsPerDay: "Tối đa tiết/ngày", maxConsecutivePeriods: "Tối đa tiết liên tiếp",
-    preferLecturers: "Ưu tiên GV", preferDaysOff: "Ưu tiên nghỉ"
-  };
+  function withCurrent(options, current) {
+    if (!current || options.includes(current)) return options;
+    return [null, ...options.slice(1).concat(current).sort((x, y) => x - y)];
+  }
 
-  function constraintLabel(key, value) {
-    if (["forbiddenDays", "preferDaysOff"].includes(key)) {
-      return (key === "forbiddenDays" ? "Nghỉ " : "Ưu tiên nghỉ ") + (value === 8 ? "Chủ nhật" : "thứ " + value);
+  // ----- Giảng viên theo từng môn: { [mã môn]: [tên GV] } -----
+  function lecList(map, code) {
+    return Array.isArray(map?.[code]) ? map[code] : [];
+  }
+
+  function setLec(map, code, name, on) {
+    const set = new Set(lecList(map, code));
+    if (on) set.add(name); else set.delete(name);
+    if (set.size) map[code] = [...set]; else delete map[code];
+  }
+
+  function lecturerState(code, name) {
+    if (lecList(constraintsState.hard.excludeLecturersBy, code).includes(name)) return "excl";
+    if (lecList(constraintsState.soft.preferLecturersBy, code).includes(name)) return "pref";
+    return "";
+  }
+
+  // Bấm tên GV: bỏ chọn → ưu tiên (xanh) → loại (đỏ) → bỏ chọn. Chỉ áp dụng cho đúng môn đó.
+  function cycleLecturer(code, name) {
+    changeConstraints(() => {
+      const hard = constraintsState.hard, soft = constraintsState.soft;
+      hard.excludeLecturersBy ||= {};
+      soft.preferLecturersBy ||= {};
+      const state = lecturerState(code, name);
+      setLec(soft.preferLecturersBy, code, name, state === "");
+      setLec(hard.excludeLecturersBy, code, name, state === "pref");
+    });
+  }
+
+  function clearLecturer(code, name) {
+    changeConstraints(() => {
+      setLec(constraintsState.hard.excludeLecturersBy ||= {}, code, name, false);
+      setLec(constraintsState.soft.preferLecturersBy ||= {}, code, name, false);
+    });
+  }
+
+  // Số nhóm của môn còn qua được các điều kiện bắt buộc (không tính nhóm đã ghim).
+  function countAllowedGroups(course) {
+    const hard = { ...constraintsState.hard, pinnedGroups: [], mustInclude: [] };
+    const groups = course.groups.filter((g) => g.complete);
+    return { ok: groups.filter((g) => Core.hardAllows(g, hard)).length, total: groups.length };
+  }
+
+  function renderHardControls() {
+    const hard = constraintsState.hard;
+    $("onlyAvailable").checked = Boolean(hard.onlyAvailable);
+
+    const days = $("forbiddenDaysPills");
+    days.replaceChildren();
+    for (const [val, label] of DAY_OPTIONS) {
+      const on = (hard.forbiddenDays || []).includes(val);
+      days.appendChild(makePill(label, on, () => changeConstraints(() => {
+        const set = new Set(hard.forbiddenDays || []);
+        if (set.has(val)) set.delete(val); else set.add(val);
+        hard.forbiddenDays = [...set].sort((x, y) => x - y);
+      })));
     }
-    return (constraintLabels[key] || weightLabels[key] || key) + ": " + String(value);
+
+    const maxDays = $("maxDaysPills");
+    maxDays.replaceChildren();
+    for (const n of withCurrent(MAX_DAYS_OPTIONS, hard.maxDaysPerWeek)) {
+      const on = n === null ? !hard.maxDaysPerWeek : hard.maxDaysPerWeek === n;
+      maxDays.appendChild(makePill(n === null ? "Không giới hạn" : String(n), on, () => changeConstraints(() => {
+        if (n === null || hard.maxDaysPerWeek === n) delete hard.maxDaysPerWeek;
+        else hard.maxDaysPerWeek = n;
+      }), "small"));
+    }
+
+    const maxPeriods = $("maxPeriodsPills");
+    maxPeriods.replaceChildren();
+    for (const n of withCurrent(MAX_PERIODS_OPTIONS, hard.maxPeriodsPerDay)) {
+      const on = n === null ? !hard.maxPeriodsPerDay : hard.maxPeriodsPerDay === n;
+      const pill = makePill(n === null ? "Không giới hạn" : String(n), on, () => changeConstraints(() => {
+        if (n === null || hard.maxPeriodsPerDay === n) delete hard.maxPeriodsPerDay;
+        else hard.maxPeriodsPerDay = n;
+      }), "small");
+      if (n) pill.title = n % 4 === 0 ? `${n / 4} buổi` : `${n} tiết`;
+      maxPeriods.appendChild(pill);
+    }
+
+    renderLecturerGroups();
+  }
+
+  function renderLecturerGroups() {
+    const wrap = $("lecturerBySubject");
+    const chips = $("excludeLecturerChips");
+    wrap.replaceChildren();
+    chips.replaceChildren();
+    const shown = new Set();
+    const codes = courseCatalog.length ? getAllTaggedSubjectCodes() : [];
+    const nameOf = new Map(uniqueSubjects.map((sub) => [sub.ma, sub.ten]));
+
+    for (const code of [...codes].sort((a, b) => a.localeCompare(b))) {
+      const course = courseCatalog.find((c) => c.courseId === code);
+      if (!course) continue;
+      const counts = new Map();
+      for (const g of course.groups) {
+        for (const name of g.lecturers || []) counts.set(name, (counts.get(name) || 0) + 1);
+      }
+
+      const group = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "lec-group-title";
+      title.append(document.createTextNode(code));
+      const sub = document.createElement("small");
+      sub.textContent = nameOf.get(code) || course.name || "";
+      const { ok, total } = countAllowedGroups(course);
+      const count = document.createElement("span");
+      count.className = "lec-count" + (ok === 0 ? " zero" : ok <= 2 ? " warn" : "");
+      count.textContent = ok === 0 ? "không còn nhóm nào" : `còn ${ok}/${total} nhóm`;
+      count.title = "Số nhóm của môn còn thỏa các điều kiện bắt buộc (① và GV bị loại)";
+      title.append(sub, count);
+
+      const pills = document.createElement("div");
+      pills.className = "pills";
+      const names = [...counts.keys()].sort((a, b) => a.localeCompare(b, "vi"));
+      for (const name of names) {
+        shown.add(`${code}|${name}`);
+        const state = lecturerState(code, name);
+        const pill = makePill(name, state === "excl", () => cycleLecturer(code, name), "small" + (state === "pref" ? " pref" : ""));
+        const stateText = state === "pref" ? " · đang ưu tiên" : state === "excl" ? " · đang loại" : "";
+        pill.title = `${name} — dạy ${counts.get(name)} nhóm của ${code}${stateText}`;
+        pills.appendChild(pill);
+      }
+      if (!names.length) {
+        const empty = document.createElement("span");
+        empty.className = "lec-empty";
+        empty.textContent = "Chưa rõ giảng viên";
+        pills.appendChild(empty);
+      }
+      group.append(title, pills);
+      wrap.appendChild(group);
+    }
+
+    // GV đã ưu tiên/loại nhưng môn đó không còn trong bảng ĐKMH: vẫn hiện để bỏ được.
+    const leftovers = [
+      ...Object.entries(constraintsState.hard.excludeLecturersBy || {}).flatMap(([code, list]) => list.map((name) => ({ code, name, cls: "" }))),
+      ...Object.entries(constraintsState.soft.preferLecturersBy || {}).flatMap(([code, list]) => list.map((name) => ({ code, name, cls: "pref" })))
+    ];
+    for (const { code, name, cls } of leftovers) {
+      if (shown.has(`${code}|${name}`)) continue;
+      chips.appendChild(makeChip(`${cls ? "Ưu tiên" : "Loại"} ${name} (${code})`, () => clearLecturer(code, name), cls));
+    }
+  }
+
+  function softInactiveReason(key) {
+    const soft = constraintsState.soft;
+    if (key === "avoidPeriods") return "chưa chọn tiết";
+    if (key === "daysOff") return (soft.preferDaysOff || []).length ? "đã nghỉ hẳn ở ①" : "chưa chọn thứ";
+    return "không tác dụng";
+  }
+
+  function renderSoftControls() {
+    const list = $("softList");
+    list.replaceChildren();
+    const soft = constraintsState.soft;
+    const forbidden = new Set(constraintsState.hard.forbiddenDays || []);
+    const ordered = softPriorityOrder.filter((k) => SOFT_KEYS.has(k));
+    const active = activeSoftOrder();
+    const defs = [
+      ...ordered.map((k) => SOFT_DEFS.find((d) => d.key === k)),
+      ...SOFT_DEFS.filter((d) => !ordered.includes(d.key))
+    ];
+    for (const def of defs) {
+      const idx = ordered.indexOf(def.key);
+      const on = idx >= 0;
+      const rankIdx = active.indexOf(def.key);
+      const item = document.createElement("div");
+      item.className = "soft-item" + (on ? " on" : "");
+
+      const head = document.createElement("div");
+      head.className = "soft-head";
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = on;
+      cb.addEventListener("change", () => changeConstraints(() => {
+        if (cb.checked) { if (!softPriorityOrder.includes(def.key)) softPriorityOrder.push(def.key); }
+        else softPriorityOrder = softPriorityOrder.filter((k) => k !== def.key);
+      }));
+      const text = document.createElement("span");
+      text.textContent = def.label;
+      label.append(cb, text);
+      head.appendChild(label);
+      if (on) {
+        if (rankIdx >= 0) {
+          const rank = document.createElement("span");
+          rank.className = "soft-rank";
+          rank.textContent = `#${rankIdx + 1}`;
+          head.appendChild(rank);
+        } else {
+          const off = document.createElement("span");
+          off.className = "soft-off";
+          off.textContent = `chưa tính · ${softInactiveReason(def.key)}`;
+          off.title = "Tiêu chí này chưa có tác dụng nên không chiếm trọng số của các tiêu chí khác";
+          head.appendChild(off);
+        }
+        const move = document.createElement("span");
+        move.className = "soft-move";
+        const up = document.createElement("button");
+        up.type = "button"; up.textContent = "▲"; up.title = "Tăng độ ưu tiên"; up.disabled = idx === 0;
+        up.addEventListener("click", () => moveSoftPriority(softPriorityOrder.indexOf(def.key), -1));
+        const down = document.createElement("button");
+        down.type = "button"; down.textContent = "▼"; down.title = "Giảm độ ưu tiên"; down.disabled = idx === ordered.length - 1;
+        down.addEventListener("click", () => moveSoftPriority(softPriorityOrder.indexOf(def.key), 1));
+        move.append(up, down);
+        head.appendChild(move);
+      }
+      item.appendChild(head);
+
+      if (on && def.note) {
+        const body = document.createElement("div");
+        body.className = "soft-body";
+        const note = document.createElement("div");
+        note.className = "soft-note";
+        note.textContent = def.note;
+        body.appendChild(note);
+        if (def.key === "avoidPeriods") {
+          const pills = document.createElement("div");
+          pills.className = "pills";
+          for (let p = 1; p <= 14; p++) {
+            const h = periodToHour(p);
+            const activeP = (soft.avoidPeriods || []).includes(p);
+            const pill = makePill(String(p), activeP, () => changeConstraints(() => {
+              const set = new Set(soft.avoidPeriods || []);
+              if (set.has(p)) set.delete(p); else set.add(p);
+              soft.avoidPeriods = [...set].sort((x, y) => x - y);
+            }), "soft small");
+            if (h != null) pill.title = `Tiết ${p} (${h}h)`;
+            pills.appendChild(pill);
+          }
+          body.appendChild(pills);
+        } else if (def.key === "daysOff") {
+          const pills = document.createElement("div");
+          pills.className = "pills";
+          const weekendOn = [7, 8].every((d) => (soft.preferDaysOff || []).includes(d));
+          const weekendPill = makePill("Cuối tuần", weekendOn, () => changeConstraints(() => {
+            const set = new Set(soft.preferDaysOff || []);
+            for (const d of [7, 8]) { if (weekendOn) set.delete(d); else set.add(d); }
+            soft.preferDaysOff = [...set].sort((x, y) => x - y);
+          }), "soft small");
+          weekendPill.title = "Chọn nhanh T7 + CN";
+          pills.appendChild(weekendPill);
+          for (const [val, lbl] of DAY_OPTIONS) {
+            const activeD = (soft.preferDaysOff || []).includes(val);
+            const pill = makePill(lbl, activeD, () => changeConstraints(() => {
+              const set = new Set(soft.preferDaysOff || []);
+              if (set.has(val)) set.delete(val); else set.add(val);
+              soft.preferDaysOff = [...set].sort((x, y) => x - y);
+            }), "soft small");
+            if (forbidden.has(val)) {
+              pill.disabled = true;
+              pill.title = `${lbl} đã chọn "Nghỉ hẳn" ở ① — không cần ưu tiên nữa`;
+            }
+            pills.appendChild(pill);
+          }
+          body.appendChild(pills);
+        }
+        item.appendChild(body);
+      }
+      list.appendChild(item);
+    }
+  }
+
+  function snapshotState() {
+    return {
+      constraints: structuredClone(constraintsState),
+      softOrder: [...softPriorityOrder],
+      webSelectedGroups: structuredClone(webSelectedGroups),
+      pinned: [...pinnedSubjectCodes],
+      dropped: [...droppedSubjectCodes]
+    };
   }
 
   function saveUndo() {
-    undoStates.push({
-      constraints: structuredClone(constraintsState),
-      softOrder: [...softPriorityOrder]
-    });
+    undoStates.push(snapshotState());
     if (undoStates.length > 10) undoStates.shift();
   }
 
+  // Môn được xếp lịch = các môn đang hiện trong bảng ĐKMH (theo ĐIỀU KIỆN LỌC của trang)
+  // + môn của các dòng đã bấm, trừ các môn tạm bỏ qua.
   function getAllTaggedSubjectCodes() {
-    return Array.from(new Set([...selectedSubjectCodes, ...webSelectedGroups.map((g) => g.ma_mon)]));
+    const known = new Set(uniqueSubjects.map((s) => s.ma));
+    const fromTable = tableSubjects.codes ? [...tableSubjects.codes].filter((c) => !known.size || known.has(c)) : [];
+    return Array.from(new Set([...fromTable, ...webSelectedGroups.map((g) => g.ma_mon)]))
+      .filter((c) => !droppedSubjectCodes.has(c));
   }
 
-  function renderSubjectTags() {
-    const container = $("subjectTags");
-    container.replaceChildren();
-    const codes = getAllTaggedSubjectCodes();
-    if (!codes.length) {
-      const empty = document.createElement("span");
-      empty.className = "subject-tags-empty";
-      empty.textContent = "Bấm vào bảng ĐKMH PTIT hoặc tick môn bên dưới để gắn tag";
-      container.appendChild(empty);
-      return;
-    }
-    const nameMap = new Map(uniqueSubjects.map((s) => [s.ma, s.ten]));
-    for (const code of codes) {
-      const webGroup = webSelectedGroups.find((g) => g.ma_mon === code);
-      const isPinned = Boolean(webGroup && pinnedSubjectCodes.has(code));
-      const tag = document.createElement("span");
-      tag.className = "subject-tag " + (isPinned ? "pinned" : "free");
-
-      const label = document.createElement("span");
-      const name = nameMap.get(code) || webGroup?.ten_mon || "";
-      const baseText = name ? `${code} - ${name}` : code;
-      const groupSuffix = isPinned
-        ? ` - Nhóm ${webGroup.nhom_to}${webGroup.to ? ` (Tổ ${webGroup.to})` : ""}`
-        : "";
-      label.textContent = baseText + groupSuffix;
-      tag.appendChild(label);
-
-      const removeBtn = document.createElement("button");
-      removeBtn.className = "tag-remove";
-      removeBtn.textContent = "×";
-      removeBtn.title = isPinned
-        ? "Bấm để bỏ ghim nhóm (giữ lại môn cho máy tự chọn nhóm)"
-        : "Bấm để bỏ hẳn môn này";
-      removeBtn.addEventListener("click", () => {
-        saveUndo();
-        if (isPinned) {
-
-          pinnedSubjectCodes.delete(code);
-          selectedSubjectCodes.add(code);
-          webSelectedGroups = webSelectedGroups.filter((g) => g.ma_mon !== code);
-          chrome.storage.local.set({ webSelectedGroups });
-          constraintsState.hard.mustInclude = getAllTaggedSubjectCodes();
-          constraintsState.hard.pinnedGroups = webSelectedGroups
-            .filter((g) => pinnedSubjectCodes.has(g.ma_mon))
-            .map((g) => g.key);
-          highlightSelectedRows();
-          renderCourseList($("searchInput").value);
-          renderManualPreview();
-          $("filterHint").textContent = "Đã bỏ ghim nhóm — bấm Lọc để máy tự chọn nhóm";
-        } else {
-
-          selectedSubjectCodes.delete(code);
-          pinnedSubjectCodes.delete(code);
-          webSelectedGroups = webSelectedGroups.filter((g) => g.ma_mon !== code);
-          chrome.storage.local.set({ webSelectedGroups });
-          constraintsState.hard.mustInclude = getAllTaggedSubjectCodes();
-          constraintsState.hard.pinnedGroups = webSelectedGroups
-            .filter((g) => pinnedSubjectCodes.has(g.ma_mon))
-            .map((g) => g.key);
-          highlightSelectedRows();
-          renderCourseList($("searchInput").value);
-          if (webSelectedGroups.length) {
-            renderManualPreview();
-          } else {
-            validSchedules = [];
-            renderMatrix([]);
-            $("planInfo").textContent = "Bấm trực tiếp vào nhóm lớp trong bảng ĐKMH hoặc bấm Lọc";
-            renderDetailsList([]);
-            markFilterDirty();
-          }
-        }
-      });
-      tag.appendChild(removeBtn);
-      container.appendChild(tag);
-    }
-  }
-
-  function markFilterDirty(message = "Bấm nút Lọc để áp dụng") {
+  function markFilterDirty(message = "Bấm Lọc · Xếp lịch để áp dụng") {
     constraintsState.hard.mustInclude = getAllTaggedSubjectCodes();
-    renderSubjectTags();
     renderConstraints();
     $("filterHint").textContent = getAllTaggedSubjectCodes().length ? message : "";
   }
@@ -931,7 +1191,6 @@
     validSchedules = [];
     currentPlanIndex = 0;
     constraintsState.hard.mustInclude = getAllTaggedSubjectCodes();
-    renderSubjectTags();
     renderConstraints();
     const pinnedGroups = resolvePinnedGroupsFromCatalog();
     if (!pinnedGroups.length) {
@@ -948,16 +1207,7 @@
       : `Đang hiển thị ${pinnedGroups.length} nhóm đã bấm trên bảng PTIT`;
     renderDetailsList(pinnedGroups);
     renderAnalysis(pinnedGroups, null);
-    $("filterHint").textContent = "Đã gắn tag môn — bấm Lọc để xếp lịch tối ưu";
-  }
-
-  function syncControls() {
-    selectedSubjectCodes = new Set(constraintsState.hard.mustInclude);
-    $("onlyAvailable").checked = constraintsState.hard.onlyAvailable;
-    renderSubjectTags();
-    renderCourseList($("searchInput").value);
-    renderConstraints();
-    highlightSelectedRows();
+    $("filterHint").textContent = "Bấm Lọc · Xếp lịch để máy xếp lịch tối ưu";
   }
 
   function moveSoftPriority(index, delta) {
@@ -966,139 +1216,116 @@
     saveUndo();
     [softPriorityOrder[index], softPriorityOrder[target]] = [softPriorityOrder[target], softPriorityOrder[index]];
     syncSoftWeightsFromOrder();
-    renderConstraints();
     markFilterDirty();
-  }
-
-  function softTagText(key, idx) {
-    if (key === "avoidPeriods") {
-      const periods = constraintsState.soft.avoidPeriods || [];
-      return periods.length ? `#${idx + 1} Tránh tiết: ${periods.join(", ")}` : `#${idx + 1} ${weightLabels[key]}`;
-    }
-    if (key === "daysOff") {
-      const days = (constraintsState.soft.preferDaysOff || []).map((d) => (d === 8 ? "Chủ nhật" : `Thứ ${d}`));
-      return days.length ? `#${idx + 1} Ưu tiên nghỉ: ${days.join(", ")}` : `#${idx + 1} ${weightLabels[key]}`;
-    }
-    if (key === "preferredLecturer") {
-      const lecs = constraintsState.soft.preferLecturers || [];
-      return lecs.length ? `#${idx + 1} Ưu tiên GV: ${lecs.join(", ")}` : `#${idx + 1} ${weightLabels[key]}`;
-    }
-    return `#${idx + 1} ${weightLabels[key] || key}`;
+    scheduleAutoSolve();
   }
 
   function renderConstraints() {
-    const bar = $("activeFiltersBar");
-    const container = $("activeFilterTags");
+    renderHardControls();
+    renderSoftControls();
+
+    // Đếm theo loại điều kiện (nghỉ 3 thứ vẫn là 1 điều kiện "Nghỉ hẳn").
+    const hard = constraintsState.hard;
+    const excludedLecturers = Object.values(hard.excludeLecturersBy || {}).some((v) => v.length);
+    const hardCount = [hard.onlyAvailable, (hard.forbiddenDays || []).length, hard.maxDaysPerWeek, hard.maxPeriodsPerDay, excludedLecturers]
+      .filter(Boolean).length;
+    const softCount = activeSoftOrder().length;
+    const parts = [];
+    if (hardCount) parts.push(`${hardCount} bắt buộc`);
+    if (softCount) parts.push(`${softCount} ưu tiên`);
     const summary = $("filterDrawerSummary");
-    if (container) container.replaceChildren();
+    if (summary) summary.textContent = parts.length ? `Bộ lọc (${parts.join(" · ")})` : "Bộ lọc";
 
-    let hardCount = 0;
-    let softCount = 0;
-
-    function addHardTag(text, onRemove) {
-      if (!container) return;
-      const tag = document.createElement("span");
-      tag.className = "filter-summary-tag hard";
-      const span = document.createElement("span");
-      span.textContent = text;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = "×";
-      btn.title = "Bỏ điều kiện này";
-      btn.addEventListener("click", onRemove);
-      tag.append(span, btn);
-      container.appendChild(tag);
-    }
-
-    if (constraintsState.hard.onlyAvailable) {
-      hardCount++;
-      addHardTag("Chỉ lớp còn chỗ", () => {
-        saveUndo();
-        constraintsState.hard.onlyAvailable = false;
-        updateDataStatus();
-        syncControls();
-        markFilterDirty();
-      });
-    }
-
-    for (const [key, value] of Object.entries(constraintsState.hard)) {
-      if (key === "mustInclude" || key === "onlyAvailable" || key === "pinnedGroups" || key === "requireLecturers") continue;
-      const entries = Array.isArray(value) ? value : value ? [value] : [];
-      for (const entry of entries) {
-        hardCount++;
-        addHardTag(constraintLabel(key, entry), () => {
-          saveUndo();
-          if (Array.isArray(value)) constraintsState.hard[key] = value.filter((v) => JSON.stringify(v) !== JSON.stringify(entry));
-          else delete constraintsState.hard[key];
-          syncControls();
-          markFilterDirty();
-        });
-      }
-    }
-
-    softPriorityOrder.forEach((key, idx) => {
-      if (!container) return;
-      softCount++;
-      const tag = document.createElement("span");
-      tag.className = "filter-summary-tag soft";
-
-      const label = document.createElement("span");
-      label.textContent = softTagText(key, idx);
-      tag.appendChild(label);
-
-      const leftBtn = document.createElement("button");
-      leftBtn.type = "button";
-      leftBtn.textContent = "‹";
-      leftBtn.title = "Tăng độ ưu tiên";
-      leftBtn.disabled = idx === 0;
-      leftBtn.addEventListener("click", () => moveSoftPriority(idx, -1));
-      tag.appendChild(leftBtn);
-
-      const rightBtn = document.createElement("button");
-      rightBtn.type = "button";
-      rightBtn.textContent = "›";
-      rightBtn.title = "Giảm độ ưu tiên";
-      rightBtn.disabled = idx === softPriorityOrder.length - 1;
-      rightBtn.addEventListener("click", () => moveSoftPriority(idx, 1));
-      tag.appendChild(rightBtn);
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.textContent = "×";
-      delBtn.title = "Bỏ tiêu chí này";
-      delBtn.addEventListener("click", () => {
-        saveUndo();
-        softPriorityOrder = softPriorityOrder.filter((k) => k !== key);
-        if (key === "avoidPeriods") constraintsState.soft.avoidPeriods = [];
-        if (key === "daysOff") constraintsState.soft.preferDaysOff = [];
-        if (key === "preferredLecturer") constraintsState.soft.preferLecturers = [];
-        syncSoftWeightsFromOrder();
-        syncControls();
-        markFilterDirty();
-      });
-      tag.appendChild(delBtn);
-
-      container.appendChild(tag);
-    });
-
-    if (bar && container) bar.hidden = container.childElementCount === 0;
-    if (summary) {
-      const parts = [];
-      if (hardCount) parts.push(`${hardCount} lọc cứng`);
-      if (softCount) parts.push(`${softCount} lọc mềm`);
-      summary.textContent = parts.length ? `Bộ lọc (${parts.join(" · ")})` : "Bộ lọc";
-    }
+    const subjects = getAllTaggedSubjectCodes();
+    const bits = [];
+    if (subjects.length) bits.push(`Xếp lịch cho ${subjects.length} môn trong bảng ĐKMH${tableSubjects.filter ? ` (${tableSubjects.filter})` : ""}`);
+    if (droppedSubjectCodes.size) bits.push(`bỏ qua ${[...droppedSubjectCodes].join(", ")}`);
+    if (tableSubjects.partial) bits.push("bảng đang phân trang — chọn Số dòng: Tất cả để đủ môn");
+    const summaryText = $("filterSummaryText");
+    summaryText.textContent = subjects.length ? bits.join(" · ") : "Chưa thấy môn nào trong bảng ĐKMH — chọn ĐIỀU KIỆN LỌC trên trang.";
+    summaryText.title = subjects.join(", ");
     $("undoConstraints").disabled = !undoStates.length;
+    saveFilterSettings();
+  }
+
+  // ----- Lưu / khôi phục bộ lọc giữa các lần mở trang -----
+  function saveFilterSettings() {
+    if (!filterSettingsLoaded) return;
+    const h = constraintsState.hard, s = constraintsState.soft;
+    const data = {
+      v: 1,
+      order: softPriorityOrder.filter((k) => SOFT_KEYS.has(k)),
+      hard: {
+        onlyAvailable: Boolean(h.onlyAvailable),
+        forbiddenDays: h.forbiddenDays || [],
+        maxDaysPerWeek: h.maxDaysPerWeek || null,
+        maxPeriodsPerDay: h.maxPeriodsPerDay || null,
+        excludeLecturersBy: h.excludeLecturersBy || {}
+      },
+      soft: {
+        avoidPeriods: s.avoidPeriods || [],
+        preferDaysOff: s.preferDaysOff || [],
+        preferLecturersBy: s.preferLecturersBy || {}
+      }
+    };
+    const json = JSON.stringify(data);
+    if (json === lastSavedFilter) return;
+    lastSavedFilter = json;
+    chrome.storage.local.set({ [FILTER_STORAGE_KEY]: data });
+  }
+
+  function restoreFilterSettings(data) {
+    if (!data || typeof data !== "object") return;
+    const ints = (arr, lo, hi) => Array.isArray(arr)
+      ? [...new Set(arr.filter((n) => Number.isInteger(n) && n >= lo && n <= hi))].sort((a, b) => a - b)
+      : [];
+    const intOrNull = (n, lo, hi) => (Number.isInteger(n) && n >= lo && n <= hi ? n : null);
+    const lecMap = (m) => {
+      const out = {};
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        for (const [code, names] of Object.entries(m)) {
+          const list = Array.isArray(names) ? [...new Set(names.filter((x) => typeof x === "string" && x))] : [];
+          if (list.length) out[code] = list;
+        }
+      }
+      return out;
+    };
+    const h = data.hard || {}, s = data.soft || {};
+    const hard = constraintsState.hard, soft = constraintsState.soft;
+    hard.onlyAvailable = h.onlyAvailable !== false;
+    hard.forbiddenDays = ints(h.forbiddenDays, 2, 8);
+    const maxDays = intOrNull(h.maxDaysPerWeek, 1, 7);
+    if (maxDays) hard.maxDaysPerWeek = maxDays; else delete hard.maxDaysPerWeek;
+    const maxPeriods = intOrNull(h.maxPeriodsPerDay, 1, 14);
+    if (maxPeriods) hard.maxPeriodsPerDay = maxPeriods; else delete hard.maxPeriodsPerDay;
+    hard.excludeLecturersBy = lecMap(h.excludeLecturersBy);
+    soft.avoidPeriods = ints(s.avoidPeriods, 1, 14);
+    soft.preferDaysOff = ints(s.preferDaysOff, 2, 8);
+    soft.preferLecturersBy = lecMap(s.preferLecturersBy);
+    if (Array.isArray(data.order)) softPriorityOrder = [...new Set(data.order.filter((k) => SOFT_KEYS.has(k)))];
+    syncSoftWeightsFromOrder();
   }
 
   $("undoConstraints").onclick = () => {
     if (!undoStates.length) return;
     const prev = undoStates.pop();
+    const pinsChanged = JSON.stringify(prev.webSelectedGroups) !== JSON.stringify(webSelectedGroups);
     constraintsState = prev.constraints;
     softPriorityOrder = prev.softOrder;
+    webSelectedGroups = prev.webSelectedGroups;
+    pinnedSubjectCodes = new Set(prev.pinned);
+    droppedSubjectCodes = new Set(prev.dropped);
+    if (pinsChanged) chrome.storage.local.set({ webSelectedGroups });
     syncSoftWeightsFromOrder();
-    syncControls();
-    markFilterDirty();
+    updateDataStatus();
+    highlightSelectedRows();
+    // Còn nhóm ghim mà chưa xếp lịch → xem lịch các nhóm ghim; ngược lại xếp lịch lại.
+    if (!validSchedules.length && webSelectedGroups.length) {
+      renderManualPreview();
+    } else {
+      markFilterDirty();
+      scheduleAutoSolve(0);
+    }
   };
 
   function renderDataReportBanner(report) {
@@ -1168,25 +1395,10 @@
     }
     uniqueSubjects = Array.from(mapSub.values()).sort((a, b) => a.ma.localeCompare(b.ma));
 
-    singleCampuses = Array.from(new Set(
-      rawNhomTo.flatMap((g) => String(g.co_so || "").split(/,\s*/).map((s) => s.trim()).filter(Boolean))
-    )).sort((a, b) => a.localeCompare(b, "vi"));
-
-    allLecturerNames = Array.from(new Set(
-      courseCatalog.flatMap((c) => c.groups.flatMap((g) => g.lecturers))
-    )).sort((a, b) => a.localeCompare(b, "vi"));
-    const datalist = $("lecturerDatalist");
-    datalist.replaceChildren();
-    for (const name of allLecturerNames) {
-      const opt = document.createElement("option");
-      opt.value = name;
-      datalist.appendChild(opt);
-    }
-    refreshHardBuilderInput();
-
     mountHost();
-    renderCourseList($("searchInput").value);
     renderManualPreview();
+    renderPriorityChips();
+    reorderTableRows();
   }
 
   function updateDataStatus() {
@@ -1318,6 +1530,9 @@
   }
 
   function renderMatrix(groups) {
+    shownPlanGroups = groups || [];
+    updateStarPlanBtn();
+    highlightSelectedRows();
     const container = $("matrixContainer");
     container.replaceChildren();
     currentWeeks = getScheduleWeeks(rawNhomTo.length ? rawNhomTo : groups);
@@ -1361,14 +1576,14 @@
 
   function formatAnalysisDetail(key, part) {
     if (key === "preferredLecturer") {
-      const total = (constraintsState.soft.preferLecturers || []).length;
-      const missing = Math.round(part.value || 0);
-      const matched = Math.max(0, total - missing);
-      return `đạt ${matched}/${total} GV`;
+      const total = part.wanted || 0;
+      const matched = Math.max(0, total - Math.round(part.value || 0));
+      return `${matched}/${total} môn đúng GV ưu tiên`;
     }
     const v = Number(part.value || 0);
     const valStr = Number.isInteger(v) ? String(v) : v.toFixed(1);
     if (key === "daysOnCampus") return `${valStr} ngày/tuần`;
+    if (key === "halfDays") return `${valStr} buổi/tuần`;
     if (key === "gaps") return `${valStr} tiết trống/tuần`;
     if (key === "weekend") return `${valStr} ngày T7–CN/tuần`;
     if (key === "avoidPeriods") return `${valStr} tiết tránh/tuần`;
@@ -1405,7 +1620,9 @@
     const tcPart = totalCredits > 0 ? ` · ${totalCredits} TC` : "";
     meta.textContent = `Điểm ${scoreTotal.toFixed(1)}/100${tcPart}`;
 
-    if (!softPriorityOrder.length) {
+    const active = activeSoftOrder();
+    const shownKeys = [...softPriorityOrder.filter((k) => k !== "preferredLecturer"), ...(active.includes("preferredLecturer") ? ["preferredLecturer"] : [])];
+    if (!shownKeys.length) {
       const empty = document.createElement("span");
       empty.className = "analysis-empty";
       empty.textContent = "Chưa bật tiêu chí Lọc mềm (mặc định 100.0/100).";
@@ -1413,24 +1630,25 @@
       return;
     }
 
-    softPriorityOrder.forEach((key, idx) => {
+    shownKeys.forEach((key) => {
       const part = parts?.[key];
       if (!part) return;
+      const rankIdx = active.indexOf(key);
       const row = document.createElement("div");
-      row.className = "analysis-row";
+      row.className = "analysis-row" + (rankIdx < 0 ? " off" : "");
 
       const left = document.createElement("span");
       left.className = "analysis-name";
-      left.textContent = `#${idx + 1} ${weightLabels[key] || key}`;
+      left.textContent = rankIdx >= 0 ? `#${rankIdx + 1} ${weightLabels[key] || key}` : `${weightLabels[key] || key}`;
       const detail = document.createElement("span");
       detail.className = "analysis-meta";
-      detail.textContent = `(${formatAnalysisDetail(key, part)})`;
+      detail.textContent = rankIdx >= 0 ? `(${formatAnalysisDetail(key, part)})` : "(chưa tính điểm)";
       left.appendChild(detail);
 
       const pen = Number(part.penalty || 0);
       const right = document.createElement("span");
       right.className = "analysis-penalty " + (pen < 0.05 ? "zero" : "neg");
-      right.textContent = pen < 0.05 ? "0.0đ" : `−${pen.toFixed(1)}đ`;
+      right.textContent = rankIdx < 0 ? "—" : pen < 0.05 ? "0.0đ" : `−${pen.toFixed(1)}đ`;
 
       row.append(left, right);
       list.appendChild(row);
@@ -1452,47 +1670,45 @@
     return resolved;
   }
 
-  function renderCourseList(filterText = "") {
-    const container = $("courseList");
-    container.innerHTML = "";
-    const kw = filterText.toLowerCase().trim();
-    const pinnedCodes = new Set(webSelectedGroups.map((g) => g.ma_mon));
-
-    const filtered = uniqueSubjects.filter(
-      (s) => s.ma.toLowerCase().includes(kw) || s.ten.toLowerCase().includes(kw)
-    );
-
-    for (const sub of filtered) {
-      const label = document.createElement("label");
-      label.className = "course-item";
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = selectedSubjectCodes.has(sub.ma) || pinnedCodes.has(sub.ma);
-      cb.onchange = () => {
-        saveUndo();
-        if (cb.checked) {
-          selectedSubjectCodes.add(sub.ma);
-        } else {
-          selectedSubjectCodes.delete(sub.ma);
-          pinnedSubjectCodes.delete(sub.ma);
-          if (pinnedCodes.has(sub.ma)) {
-            webSelectedGroups = webSelectedGroups.filter((g) => g.ma_mon !== sub.ma);
-            chrome.storage.local.set({ webSelectedGroups });
-            highlightSelectedRows();
-          }
-        }
-        markFilterDirty();
-      };
-
-      const span = document.createElement("span");
-      span.textContent = `${sub.ma} - ${sub.ten} (${sub.tc} TC)`;
-      const meta = document.createElement("small");
-      meta.className = "course-meta";
-      meta.textContent = `${sub.availableGroups}/${sub.groupCount} nhóm còn chỗ`;
-      span.appendChild(meta);
-      label.append(cb, span);
-      container.appendChild(label);
+  function readTableSubjects() {
+    const table = findCourseTable();
+    const cols = resolveTableColumns(table, true);
+    if (!table || !cols) return null;
+    const codes = new Set();
+    let rows = 0;
+    for (const tbody of table.tBodies) {
+      for (const tr of tbody.rows) {
+        const ma = tr.cells[cols.ma]?.textContent.trim();
+        if (!ma || !tr.cells[cols.nhom]?.textContent.trim()) continue;
+        codes.add(ma);
+        rows++;
+      }
     }
+    // Tổng số dòng ở chân bảng, dạng "1 - 29 / 29".
+    let total = null;
+    for (let el = table.parentElement, i = 0; el && i < 8 && total === null; el = el.parentElement, i++) {
+      const m = el.innerText?.match(/(?:^|\s)\d+\s*-\s*\d+\s*\/\s*(\d+)(?:\s|$)/);
+      if (m) total = Number(m[1]);
+    }
+    const filterInput = [...document.querySelectorAll("input")].find((el) =>
+      !host.contains(el) && /điều kiện lọc/i.test(el.placeholder || ""));
+    return { codes, rows, total, filter: filterInput?.value || "" };
+  }
+
+  function updateTableSubjects() {
+    const info = readTableSubjects();
+    if (!info || !info.rows) return;
+    const partial = info.total !== null && info.rows < info.total;
+    let codes = info.codes;
+    // Bảng phân trang: gộp dần các môn đã thấy của cùng một điều kiện lọc.
+    if (partial && tableSubjects.codes && tableSubjects.filter === info.filter) {
+      codes = new Set([...tableSubjects.codes, ...codes]);
+    }
+    const signature = `${info.filter}|${partial}|${[...codes].sort().join(",")}`;
+    if (signature === tableSubjects.signature) return;
+    tableSubjects = { codes, partial, filter: info.filter, signature };
+    droppedSubjectCodes = new Set();
+    markFilterDirty();
   }
 
   function hideDiagnosisCard() {
@@ -1522,8 +1738,8 @@
         constraintsState.hard.forbiddenPeriods = constraintsState.hard.forbiddenPeriods.filter((fp) => JSON.stringify(fp) !== key);
       } else if (u.type === "excludeLecturer") {
         constraintsState.hard.excludeLecturers = constraintsState.hard.excludeLecturers.filter((l) => l !== u.value);
-      } else if (u.type === "requireLecturer") {
-        constraintsState.hard.requireLecturers = constraintsState.hard.requireLecturers.filter((l) => l !== u.value);
+      } else if (u.type === "excludeLecturerBy") {
+        setLec(constraintsState.hard.excludeLecturersBy ||= {}, u.value.courseId, u.value.lecturer, false);
       } else if (u.type === "maxPeriodsPerDay") {
         constraintsState.hard.maxPeriodsPerDay = null;
       } else if (u.type === "maxConsecutivePeriods") {
@@ -1531,19 +1747,18 @@
       } else if (u.type === "maxDaysPerWeek") {
         constraintsState.hard.maxDaysPerWeek = null;
       } else if (u.type === "dropCourse") {
-        selectedSubjectCodes.delete(u.value);
+        droppedSubjectCodes.add(u.value);
         pinnedSubjectCodes.delete(u.value);
         webSelectedGroups = webSelectedGroups.filter((g) => g.ma_mon !== u.value);
         chrome.storage.local.set({ webSelectedGroups });
         highlightSelectedRows();
       }
     }
-    syncControls();
-    renderSubjectTags();
-    renderCourseList($("searchInput").value);
+    syncSoftWeightsFromOrder();
+    updateDataStatus();
     hideDiagnosisCard();
     markFilterDirty();
-    $("filterHint").textContent = "Đã áp dụng gợi ý — bấm nút Lọc để chạy lại";
+    scheduleAutoSolve(0);
   }
 
   function renderDiagnosisCard(diag) {
@@ -1592,10 +1807,12 @@
   }
 
   async function runFilterSolve() {
+    clearTimeout(autoSolveTimer);
     const version = ++stateVersion;
     solveController?.abort();
     solveController = new AbortController();
     hideDiagnosisCard();
+    updateTableSubjects(); // đọc lại bảng ĐKMH ngay lúc bấm Lọc
     const taggedCodes = getAllTaggedSubjectCodes();
     const activePinnedIds = webSelectedGroups
       .filter((g) => pinnedSubjectCodes.has(g.ma_mon))
@@ -1603,12 +1820,11 @@
     constraintsState.hard.mustInclude = taggedCodes;
     constraintsState.hard.pinnedGroups = activePinnedIds;
     syncSoftWeightsFromOrder();
-    renderSubjectTags();
     renderConstraints();
     if (!taggedCodes.length) {
       validSchedules = [];
       renderMatrix([]);
-      $("planInfo").textContent = "Chưa có môn nào được gắn tag để lọc!";
+      $("planInfo").textContent = "Bảng ĐKMH chưa có môn nào để xếp lịch — chọn ĐIỀU KIỆN LỌC trên trang.";
       $("selectedDetails").replaceChildren();
       renderAnalysis([], null);
       $("filterHint").textContent = "";
@@ -1728,8 +1944,9 @@
     return { key, ma_mon, ten_mon, nhom_to, to };
   }
 
+  // Tô xanh trên bảng ĐKMH: các nhóm đã bấm (ghim) + các lớp của phương án đang hiển thị.
   function highlightSelectedRows() {
-    const keySet = new Set(webSelectedGroups.map((g) => g.key));
+    const keySet = new Set([...webSelectedGroups.map((g) => g.key), ...planStarKeys(shownPlanGroups)]);
     const rows = document.querySelectorAll("table tbody tr");
     rows.forEach((tr) => {
       const info = getRowInfo(tr);
@@ -1741,6 +1958,78 @@
         delete tr.dataset.ptitSelected;
         tr.style.backgroundColor = "";
         tr.style.outline = "";
+      }
+    });
+  }
+
+  // Đẩy các lớp tín chỉ đã gắn sao lên đầu bảng "DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ" (theo thứ tự ★1, ★2, ...),
+  // phần còn lại giữ nguyên thứ tự sắp xếp của trang.
+  // Chỉ di chuyển/sửa DOM khi cần, để MutationObserver không lặp vô hạn.
+  // Vị trí gốc (theo trang) của từng <tr>. React/Mantine giữ nguyên các <tr> và chỉ thay chữ khi
+  // sắp xếp/làm mới, nên vị trí gốc của một <tr> là cố định: ghi lại lần đầu thấy nó, trước khi bị dời.
+  // Nhờ vậy khi bỏ sao, dòng được trả về đúng chỗ cũ thay vì nằm lại trên đầu bảng.
+  const rowNaturalIndex = new WeakMap();
+
+  function assignNaturalIndexes(rows, isStarred) {
+    const known = (tr) => rowNaturalIndex.has(tr) && !isStarred(tr);
+    for (let i = 0; i < rows.length; i++) {
+      const tr = rows[i];
+      if (rowNaturalIndex.has(tr)) continue;
+      // Dòng mới do trang thêm vào: đặt giữa hai dòng (không gắn sao) liền trước và liền sau nó.
+      let prev = null, next = null;
+      for (let j = i - 1; j >= 0 && prev === null; j--) if (known(rows[j])) prev = rowNaturalIndex.get(rows[j]);
+      for (let j = i + 1; j < rows.length && next === null; j++) if (known(rows[j])) next = rowNaturalIndex.get(rows[j]);
+      const idx = prev === null && next === null ? i
+        : prev === null ? next - 1
+          : next === null ? prev + 1
+            : (prev + next) / 2;
+      rowNaturalIndex.set(tr, idx);
+    }
+  }
+
+  function reorderTableRows(scrollToTop = false) {
+    const starRank = new Map(starredKeys.map((k, i) => [k, i]));
+    document.querySelectorAll("table").forEach((table) => {
+      if (host.contains(table)) return;
+      const cols = resolveTableColumns(table, true);
+      if (!cols) return;
+      for (const tbody of table.tBodies) {
+        const rows = [...tbody.rows];
+        const rankOf = new Map();
+        for (const tr of rows) {
+          const cells = tr.cells;
+          const ma = cells[cols.ma]?.textContent.trim() || "";
+          const nhom = cells[cols.nhom]?.textContent.trim() || "";
+          if (!ma || !nhom || cells.length < 2) continue;
+          const rawTo = cols.to >= 0 ? (cells[cols.to]?.textContent.trim() || "") : "";
+          const to = rawTo === "-" ? "" : rawTo;
+          const key = `${ma}|${nhom}|${to}`;
+          const starred = starRank.has(key);
+          ensureStarButton(tr, key, starred);
+          if (starred) rankOf.set(tr, starRank.get(key));
+          if ((tr.dataset.ptitStar === "1") !== starred) {
+            if (starred) tr.dataset.ptitStar = "1"; else delete tr.dataset.ptitStar;
+            tr.style.boxShadow = starred ? "inset 5px 0 0 #f59f00" : "";
+          }
+        }
+        assignNaturalIndexes(rows, (tr) => rankOf.has(tr));
+        // Thứ tự mong muốn: lớp gắn sao (★1, ★2, …) rồi các dòng còn lại theo vị trí gốc.
+        const desired = rows.slice().sort((a, b) => {
+          const ra = rankOf.has(a) ? rankOf.get(a) : Infinity;
+          const rb = rankOf.has(b) ? rankOf.get(b) : Infinity;
+          if (ra !== rb) return ra - rb;
+          return rowNaturalIndex.get(a) - rowNaturalIndex.get(b);
+        });
+        // Chỉ dời những dòng lệch chỗ, để MutationObserver không lặp vô hạn.
+        let cursor = tbody.firstElementChild;
+        for (const tr of desired) {
+          if (tr === cursor) cursor = cursor.nextElementSibling;
+          else tbody.insertBefore(tr, cursor);
+        }
+      }
+      if (scrollToTop) {
+        const viewport = table.closest(".mantine-ScrollArea-viewport") || table.parentElement;
+        if (viewport) viewport.scrollTop = 0;
       }
     });
   }
@@ -1758,18 +2047,15 @@
     saveUndo();
     if (existsIdx >= 0) {
       webSelectedGroups.splice(existsIdx, 1);
-      selectedSubjectCodes.delete(info.ma_mon);
       pinnedSubjectCodes.delete(info.ma_mon);
     } else {
       webSelectedGroups = webSelectedGroups.filter((item) => item.ma_mon !== info.ma_mon);
       webSelectedGroups.push(info);
-      selectedSubjectCodes.add(info.ma_mon);
       pinnedSubjectCodes.add(info.ma_mon);
     }
 
     chrome.storage.local.set({ webSelectedGroups });
     highlightSelectedRows();
-    renderCourseList($("searchInput").value);
     renderManualPreview();
   });
 
@@ -1780,10 +2066,13 @@
     requestAnimationFrame(() => {
       highlightQueued = false;
       mountHost();
+      updateTableSubjects();
       highlightSelectedRows();
+      reorderTableRows();
     });
   });
-  observer.observe(document.body, { childList: true, subtree: true });
+  // characterData: React/Mantine tái sử dụng <tr> khi sắp xếp/làm mới, chỉ thay chữ bên trong.
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.origin !== location.origin || event.data?.type !== "PTIT_COURSES_DATA") return;
@@ -1800,30 +2089,37 @@
   renderMatrix([]);
   renderConstraints();
 
-  chrome.storage.local.get(["ptitCourseData", "webSelectedGroups"], (res) => {
+  chrome.storage.local.get(["ptitCourseData", "webSelectedGroups", "starredGroups", FILTER_STORAGE_KEY], (res) => {
+    restoreFilterSettings(res[FILTER_STORAGE_KEY]);
+    filterSettingsLoaded = true;
+    updateDataStatus();
+    renderConstraints();
     if (Array.isArray(res.webSelectedGroups)) {
       webSelectedGroups = res.webSelectedGroups;
       pinnedSubjectCodes = new Set(webSelectedGroups.map((g) => g.ma_mon));
     }
+    if (Array.isArray(res.starredGroups)) {
+      starredKeys = [...new Set(res.starredGroups.filter((k) => typeof k === "string" && k.includes("|")))];
+    }
+    renderPriorityChips();
+    reorderTableRows();
     if (res.ptitCourseData) loadCoursesIntoState(res.ptitCourseData);
   });
 
-  $("searchInput").addEventListener("input", (e) => renderCourseList(e.target.value));
   $("onlyAvailable").addEventListener("change", () => {
     saveUndo();
     constraintsState.hard.onlyAvailable = $("onlyAvailable").checked;
     updateDataStatus();
     markFilterDirty();
+    scheduleAutoSolve();
   });
 
   $("clearAllBtn").addEventListener("click", () => {
     saveUndo();
-    selectedSubjectCodes.clear();
     webSelectedGroups = [];
     pinnedSubjectCodes.clear();
     chrome.storage.local.set({ webSelectedGroups: [] });
     highlightSelectedRows();
-    renderCourseList($("searchInput").value);
     renderManualPreview();
   });
 

@@ -301,6 +301,72 @@
     }).filter(r => r.confidence >= 0.45).sort((a, b) => b.confidence - a.confidence || a.name.localeCompare(b.name));
   }
 
+  // Nhóm có phòng "TRANS" học online các buổi tối (từ tiết 13): các buổi này không tính vào
+  // giới hạn "Tối đa tiết / ngày" vì không phải lên trường.
+  const ONLINE_ROOM_RE = /\bTRANS\b/i;
+  const ONLINE_START_PERIOD = 13;
+
+  function markOnlineSessions(row, sessions) {
+    if (!ONLINE_ROOM_RE.test(String(row?.phong || ""))) return sessions;
+    for (const s of sessions) if (s.startPeriod >= ONLINE_START_PERIOD) s.online = true;
+    return sessions;
+  }
+
+  // Buổi online (không phải lên trường): đã đánh dấu sẵn, hoặc suy ra từ phòng TRANS của nhóm.
+  function isOnlineSession(s, g) {
+    if (s.online) return true;
+    const rooms = [g?.phong, ...(g?.components || []).map(c => c.phong)].map(x => String(x || "")).join(",");
+    return ONLINE_ROOM_RE.test(rooms) && s.startPeriod >= ONLINE_START_PERIOD;
+  }
+
+  // Giảng viên ưu tiên/loại theo từng môn: { [courseId]: [tên GV] }.
+  function lecturerMapFor(map, courseId) {
+    const list = map && typeof map === "object" ? map[courseId] : null;
+    return Array.isArray(list) ? list : [];
+  }
+
+  function groupCourseId(g) {
+    return String(g?.courseId || g?.ma_mon || "");
+  }
+
+  function groupLecturerList(g) {
+    return Array.isArray(g?.lecturers) ? g.lecturers : String(g?.lecturers || "").split(", ").filter(Boolean);
+  }
+
+  // Số môn (trong phương án) có GV ưu tiên mà nhóm được chọn không do GV đó dạy.
+  function preferredLecturerMiss(plan, soft) {
+    const by = soft?.preferLecturersBy || {};
+    let wanted = 0, missing = 0;
+    for (const g of plan) {
+      const names = lecturerMapFor(by, groupCourseId(g));
+      if (!names.length) continue;
+      wanted++;
+      const lecs = groupLecturerList(g);
+      if (!names.some(n => lecs.includes(n))) missing++;
+    }
+    const global = soft?.preferLecturers || [];
+    if (global.length) {
+      const all = plan.flatMap(groupLecturerList);
+      wanted += global.length;
+      missing += global.filter(n => !all.includes(n)).length;
+    }
+    return { wanted, missing };
+  }
+
+  // Tiêu chí ưu tiên có thực sự tác động không (VD: bật "Tránh tiết" nhưng chưa chọn tiết nào thì không).
+  function softCriterionActive(key, constraints) {
+    const soft = constraints?.soft || {};
+    const forbidden = new Set(constraints?.hard?.forbiddenDays || []);
+    if (key === "avoidPeriods") return (soft.avoidPeriods || []).length > 0;
+    if (key === "daysOff") return (soft.preferDaysOff || []).some(d => !forbidden.has(d));
+    if (key === "weekend") return !(forbidden.has(7) && forbidden.has(8));
+    if (key === "preferredLecturer") {
+      return (soft.preferLecturers || []).length > 0 ||
+        Object.values(soft.preferLecturersBy || {}).some(v => Array.isArray(v) && v.length);
+    }
+    return true;
+  }
+
   function normalizeCourses(records, meta = {}) {
     const parsed = records.map(row => ({ row, parsed: parseTkbString(row.tkb) }));
     const dates = parsed.flatMap(p => p.parsed.sessions.map(s => s.startDate)).filter(Number.isFinite);
@@ -308,6 +374,7 @@
     const courses = new Map();
     for (const { row } of parsed) {
       const result = parseTkbString(row.tkb, termStart);
+      markOnlineSessions(row, result.sessions);
       const courseId = String(row.ma_mon), groupId = String(row.nhom_to), subGroupId = String(row.to || "");
       const group = {
         ...row, courseId, groupId, subGroupId, id: [courseId, groupId, subGroupId].join("|"),
@@ -393,21 +460,34 @@
     return list;
   }
 
-  const WEIGHTS = { avoidPeriods: 2, weekend: 5, gaps: 2, daysOnCampus: 2, preferredLecturer: 5, daysOff: 5 };
+  const WEIGHTS = { avoidPeriods: 2, weekend: 5, gaps: 2, daysOnCampus: 2, halfDays: 0, preferredLecturer: 5, daysOff: 5 };
   const CRITERION_CAPS = {
     avoidPeriods: 12,
+    halfDays: 12,
     weekend: 2,
     gaps: 24,
     daysOnCampus: 7,
     daysOff: 7,
     preferredLecturer: 1
   };
-  const MONOTONIC_KEYS = ["avoidPeriods", "weekend", "daysOnCampus", "daysOff"];
+  const MONOTONIC_KEYS = ["avoidPeriods", "weekend", "daysOnCampus", "halfDays", "daysOff"];
+
+  // Buổi học: sáng (tiết 1–6), chiều (tiết 7–12), tối (tiết 13–14, chỉ khi học trực tiếp).
+  function halfDayOf(period) {
+    return period <= 6 ? 0 : period <= 12 ? 1 : 2;
+  }
+
+  function criterionCap(key, soft = {}) {
+    if (key === "avoidPeriods") return Math.max(1, (soft.avoidPeriods || []).length * 6);
+    // "Ưu tiên nghỉ thứ": dính hết các thứ muốn nghỉ mỗi tuần = mất trọn điểm tiêu chí.
+    if (key === "daysOff") return Math.max(1, (soft.preferDaysOff || []).length);
+    return CRITERION_CAPS[key];
+  }
   const SCORE_EPS = 1e-9;
 
   function defaultConstraints() {
-    return { hard: { onlyAvailable: true, campuses: [], forbiddenDays: [], forbiddenPeriods: [], excludeLecturers: [], requireLecturers: {}, mustInclude: [], excludeGroups: [], pinnedGroups: [] },
-      soft: { weights: { ...WEIGHTS }, avoidPeriods: [], preferLecturers: [], preferDaysOff: [] } };
+    return { hard: { onlyAvailable: true, campuses: [], forbiddenDays: [], forbiddenPeriods: [], excludeLecturers: [], excludeLecturersBy: {}, requireLecturers: {}, mustInclude: [], excludeGroups: [], pinnedGroups: [] },
+      soft: { weights: { ...WEIGHTS }, avoidPeriods: [], preferLecturers: [], preferLecturersBy: {}, preferDaysOff: [] } };
   }
   function migratePreferences(prefs = {}, pins = []) {
     const c = defaultConstraints();
@@ -453,9 +533,13 @@
         const week = startOfWeek(date);
         if (!weeks.has(week)) weeks.set(week, new Map());
         const days = weeks.get(week);
-        if (!days.has(s.thu)) days.set(s.thu, { periods: new Set(), campuses: new Set() });
+        if (!days.has(s.thu)) days.set(s.thu, { periods: new Set(), campusPeriods: new Set(), campuses: new Set() });
         const day = days.get(s.thu);
-        for (let p = s.startPeriod; p <= s.endPeriod; p++) day.periods.add(p);
+        const online = isOnlineSession(s, g);
+        for (let p = s.startPeriod; p <= s.endPeriod; p++) {
+          day.periods.add(p);
+          if (!online) day.campusPeriods.add(p);
+        }
         for (const campus of String(g.campus || g.co_so || "").split(/,\s*/).filter(Boolean)) day.campuses.add(campus);
       }
     }
@@ -465,32 +549,34 @@
       ? Math.round(options.scoringWeeks)
       : derivedWeeks;
 
-    const sums = { avoidPeriods: 0, weekend: 0, gaps: 0, daysOnCampus: 0, daysOff: 0 };
-    const maxs = { avoidPeriods: 0, weekend: 0, gaps: 0, daysOnCampus: 0, daysOff: 0 };
+    const sums = { avoidPeriods: 0, weekend: 0, gaps: 0, daysOnCampus: 0, halfDays: 0, daysOff: 0 };
+    const maxs = { avoidPeriods: 0, weekend: 0, gaps: 0, daysOnCampus: 0, halfDays: 0, daysOff: 0 };
     const avoidPeriodSet = new Set(c.soft.avoidPeriods || []);
     const preferDaysOff = c.soft.preferDaysOff || [];
     for (const days of weeks.values()) {
-      let avoidPeriods = 0, weekend = 0, gaps = 0, daysOff = 0;
-      const daysOnCampus = days.size;
+      let avoidPeriods = 0, weekend = 0, gaps = 0, daysOff = 0, daysOnCampus = 0, halfDays = 0;
       for (const [thu, day] of days) {
-        const ps = [...day.periods].sort((a, b) => a - b);
         if (avoidPeriodSet.size) {
-          for (const p of ps) if (avoidPeriodSet.has(p)) avoidPeriods++;
+          for (const p of day.periods) if (avoidPeriodSet.has(p)) avoidPeriods++;
         }
         if (thu >= 7) weekend++;
-        if (ps.length) gaps += ps[ps.length - 1] - ps[0] + 1 - ps.length;
+        // Tiết trống & số ngày lên trường chỉ tính các buổi học trực tiếp (bỏ buổi tối online TRANS).
+        const ps = [...day.campusPeriods].sort((a, b) => a - b);
+        if (ps.length) {
+          daysOnCampus++;
+          halfDays += new Set(ps.map(halfDayOf)).size;
+          gaps += ps[ps.length - 1] - ps[0] + 1 - ps.length;
+        }
         if (preferDaysOff.includes(thu)) daysOff++;
       }
-      const cur = { avoidPeriods, weekend, gaps, daysOnCampus, daysOff };
+      const cur = { avoidPeriods, weekend, gaps, daysOnCampus, halfDays, daysOff };
       for (const key of Object.keys(sums)) {
         sums[key] += cur[key];
         if (cur[key] > maxs[key]) maxs[key] = cur[key];
       }
     }
 
-    const lecturerNames = plan.flatMap(g => Array.isArray(g.lecturers) ? g.lecturers : String(g.lecturers || "").split(", "));
-    const preferLecturers = c.soft.preferLecturers || [];
-    const missingLecturers = preferLecturers.filter(name => !lecturerNames.includes(name)).length;
+    const lecturerMiss = preferredLecturerMiss(plan, c.soft);
 
     let totalWeight = 0;
     for (const key of Object.keys(WEIGHTS)) totalWeight += Math.max(0, Number(weights[key]) || 0);
@@ -499,17 +585,17 @@
     let totalPenalty = 0;
     for (const key of Object.keys(WEIGHTS)) {
       const value = key === "preferredLecturer"
-        ? missingLecturers
+        ? lecturerMiss.missing
         : 0.75 * (sums[key] / T) + 0.25 * maxs[key];
       const cap = key === "preferredLecturer"
-        ? Math.max(1, preferLecturers.length)
-        : key === "avoidPeriods"
-          ? Math.max(1, avoidPeriodSet.size * 6)
-          : CRITERION_CAPS[key];
+        ? Math.max(1, lecturerMiss.wanted)
+        : criterionCap(key, c.soft);
       const norm = Math.min(1, Math.max(0, value / cap));
       const w = Math.max(0, Number(weights[key]) || 0);
       const penalty = totalWeight > 0 ? 100 * (w / totalWeight) * norm : 0;
-      parts[key] = { value, norm, penalty };
+      parts[key] = key === "preferredLecturer"
+        ? { value, norm, penalty, wanted: lecturerMiss.wanted }
+        : { value, norm, penalty };
       totalPenalty += penalty;
     }
 
@@ -570,6 +656,7 @@
     const pins = (hard.pinnedGroups || []).filter(id => id.split("|")[0] === group.courseId);
     if (pins.some(id => !(group.sourceIds || [group.id]).includes(id))) return false;
     if ((hard.excludeLecturers || []).some(name => group.lecturers.includes(name))) return false;
+    if (lecturerMapFor(hard.excludeLecturersBy, group.courseId).some(name => group.lecturers.includes(name))) return false;
     if ((hard.requireLecturers?.[group.courseId] || []).some(name => !group.lecturers.includes(name))) return false;
     return group.sessions.every(s => !hard.forbiddenDays?.includes(s.thu) &&
       !(hard.forbiddenPeriods || []).some(p => p.day === s.thu && p.from <= s.endPeriod && s.startPeriod <= p.to));
@@ -580,11 +667,12 @@
     const days = new Map();
     const weeks = hard.maxDaysPerWeek ? new Map() : null;
     for (const g of plan) for (const s of g.sessions) for (const date of s.dates) {
-      if (hard.maxPeriodsPerDay || hard.maxConsecutivePeriods) {
+      if ((hard.maxPeriodsPerDay || hard.maxConsecutivePeriods) && !s.online) {
         if (!days.has(date)) days.set(date, new Set());
         for (let p = s.startPeriod; p <= s.endPeriod; p++) days.get(date).add(p);
       }
-      if (weeks) {
+      // "Tối đa ngày học / tuần" = số ngày phải lên trường: buổi tối online không tính.
+      if (weeks && !s.online) {
         const wk = startOfWeek(date);
         if (!weeks.has(wk)) weeks.set(wk, new Set());
         weeks.get(wk).add(s.thu);
@@ -653,28 +741,34 @@
           const week = startOfWeek(date);
           if (!weeks.has(week)) weeks.set(week, new Map());
           const days = weeks.get(week);
-          if (!days.has(s.thu)) days.set(s.thu, { periods: new Set() });
+          if (!days.has(s.thu)) days.set(s.thu, { periods: new Set(), onCampus: false, halves: new Set() });
           const day = days.get(s.thu);
-          for (let p = s.startPeriod; p <= s.endPeriod; p++) day.periods.add(p);
+          const online = isOnlineSession(s, g);
+          if (!online) day.onCampus = true;
+          for (let p = s.startPeriod; p <= s.endPeriod; p++) {
+            day.periods.add(p);
+            if (!online) day.halves.add(halfDayOf(p));
+          }
         }
       }
     }
     if (!weeks.size) return 100;
-    const sums = { avoidPeriods: 0, weekend: 0, daysOnCampus: 0, daysOff: 0 };
-    const maxs = { avoidPeriods: 0, weekend: 0, daysOnCampus: 0, daysOff: 0 };
+    const sums = { avoidPeriods: 0, weekend: 0, daysOnCampus: 0, halfDays: 0, daysOff: 0 };
+    const maxs = { avoidPeriods: 0, weekend: 0, daysOnCampus: 0, halfDays: 0, daysOff: 0 };
     const avoidPeriodSet = new Set(c.soft.avoidPeriods || []);
     const preferDaysOff = c.soft.preferDaysOff || [];
     for (const days of weeks.values()) {
-      let avoidPeriods = 0, weekend = 0, daysOff = 0;
-      const daysOnCampus = days.size;
+      let avoidPeriods = 0, weekend = 0, daysOff = 0, daysOnCampus = 0, halfDays = 0;
       for (const [thu, day] of days) {
         if (avoidPeriodSet.size) {
           for (const p of day.periods) if (avoidPeriodSet.has(p)) avoidPeriods++;
         }
         if (thu >= 7) weekend++;
+        if (day.onCampus) daysOnCampus++;
+        halfDays += day.halves.size;
         if (preferDaysOff.includes(thu)) daysOff++;
       }
-      const cur = { avoidPeriods, weekend, daysOnCampus, daysOff };
+      const cur = { avoidPeriods, weekend, daysOnCampus, halfDays, daysOff };
       for (const key of MONOTONIC_KEYS) {
         sums[key] += cur[key];
         if (cur[key] > maxs[key]) maxs[key] = cur[key];
@@ -686,7 +780,7 @@
       const w = Math.max(0, Number(weights[key]) || 0);
       if (w <= 0) continue;
       const value = 0.75 * (sums[key] / T) + 0.25 * maxs[key];
-      const cap = key === "avoidPeriods" ? Math.max(1, avoidPeriodSet.size * 6) : CRITERION_CAPS[key];
+      const cap = criterionCap(key, c.soft);
       const norm = Math.min(1, Math.max(0, value / cap));
       minPenalty += 100 * (w / totalWeight) * norm;
     }
@@ -869,6 +963,7 @@
         forbiddenPeriods: (h.forbiddenPeriods || []).map(fp => ({ ...fp })),
         campuses: [...(h.campuses || [])],
         excludeLecturers: [...(h.excludeLecturers || [])],
+        excludeLecturersBy: cloneLecturerMap(h.excludeLecturersBy),
         requireLecturers: Array.isArray(h.requireLecturers) ? [...h.requireLecturers] : { ...(h.requireLecturers || {}) }
       },
       soft: {
@@ -877,9 +972,16 @@
         weights: { ...base.soft.weights, ...(s.weights || {}) },
         avoidPeriods: [...(s.avoidPeriods || [])],
         preferDaysOff: [...(s.preferDaysOff || [])],
-        preferLecturers: [...(s.preferLecturers || [])]
+        preferLecturers: [...(s.preferLecturers || [])],
+        preferLecturersBy: cloneLecturerMap(s.preferLecturersBy)
       }
     };
+  }
+
+  function cloneLecturerMap(map) {
+    const out = {};
+    for (const [cid, names] of Object.entries(map || {})) if (Array.isArray(names) && names.length) out[cid] = [...names];
+    return out;
   }
 
   function buildRemovableUnits(courses, constraints) {
@@ -905,6 +1007,11 @@
     }
     for (const lec of (hard.excludeLecturers || [])) {
       units.push({ type: "excludeLecturer", value: lec, label: `Bỏ loại GV ${lec}` });
+    }
+    for (const [cid, names] of Object.entries(hard.excludeLecturersBy || {})) {
+      for (const lec of names || []) {
+        units.push({ type: "excludeLecturerBy", value: { courseId: cid, lecturer: lec }, label: `Bỏ loại GV ${lec} (${cid})` });
+      }
     }
     if (Array.isArray(hard.requireLecturers)) {
       for (const lec of hard.requireLecturers) {
@@ -950,6 +1057,10 @@
         nextConstraints.hard.forbiddenPeriods = nextConstraints.hard.forbiddenPeriods.filter(fp => JSON.stringify(fp) !== key);
       } else if (u.type === "excludeLecturer") {
         nextConstraints.hard.excludeLecturers = nextConstraints.hard.excludeLecturers.filter(l => l !== u.value);
+      } else if (u.type === "excludeLecturerBy") {
+        const by = nextConstraints.hard.excludeLecturersBy;
+        const rest = (by[u.value.courseId] || []).filter(l => l !== u.value.lecturer);
+        if (rest.length) by[u.value.courseId] = rest; else delete by[u.value.courseId];
       } else if (u.type === "requireLecturer") {
         if (Array.isArray(nextConstraints.hard.requireLecturers)) {
           nextConstraints.hard.requireLecturers = nextConstraints.hard.requireLecturers.filter(l => l !== u.value);
@@ -1162,6 +1273,9 @@
     getSessionConflict,
     isConflict,
     calculateScheduleScore,
+    hardAllows,
+    softCriterionActive,
+    isOnlineSession,
     generateRankedCombinations,
     explainConflicts,
     getScheduleWeeks,
