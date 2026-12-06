@@ -118,24 +118,11 @@
 
       .shell-body { padding: 12px 14px; background: #fff; display: flex; flex-direction: column; gap: 10px; }
 
-      .top-bar {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 8px;
-        font-size: 12.5px;
-      }
       .nav-bar { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #212529; flex-wrap: wrap; }
       .nav-bar button { padding: 4px 10px; border: 1px solid #ced4da; background: #fff; color: #212529; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 500; }
       .nav-bar button:hover { background: #f8f9fa; }
       .plan-nav { justify-content: center; font-size: 12.5px; padding: 6px 8px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
       .fx-footer #clearAllBtn { padding: 6px 12px; font-size: 12px; margin: 0; width: auto; }
-      .legend { display: flex; align-items: center; gap: 12px; font-size: 12px; color: #495057; flex-wrap: wrap; }
-      .legend-item { display: inline-flex; align-items: center; gap: 4px; }
-      .dot { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
-      .dot-ok { background: #22c55e; border: 1px solid #15803d; }
-      .dot-conflict { background: #ef4444; border: 1px solid #b91c1c; }
 
       /* MA TRẬN 10 TUẦN/HÀNG KIỂU PTIT */
       #matrixContainer {
@@ -224,8 +211,6 @@
       }
       .summary-item { display: flex; align-items: center; gap: 6px; }
       .subj-dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; background: var(--subj); border: 1px solid rgba(0,0,0,.25); }
-      #subjectLegend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
-      #subjectLegend .legend-item { cursor: help; }
       .summary-item .gv-tag { color: #b91c1c; font-weight: 600; }
 
       .status-bar { font-size: 11.5px; color: #495057; background: #f8f9fa; padding: 5px 8px; border-radius: 4px; border: 1px solid #dee2e6; }
@@ -389,7 +374,6 @@
       .nav-bar .star-plan-btn { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; font-weight: 700; color: #92400e; background: #fff9db; border: 1px solid #fcc419; border-radius: 4px; cursor: pointer; white-space: nowrap; }
       .nav-bar .star-plan-btn:hover { background: #fff3bf; }
       .nav-bar .star-plan-btn.on { color: #fff; background: #f59f00; border-color: #f59f00; }
-      .legend .dot-star { background: #fab005; border: 1px solid #f59f00; }
 
       /* ===== Bộ lọc (thiết kế mới) ===== */
       details.tools-drawer { background: #fff; }
@@ -496,6 +480,13 @@
       </div>
 
       <div class="shell-body">
+        <div id="matrixContainer"></div>
+        <div class="nav-bar plan-nav">
+          <button id="prevPlan">&lt; Trước</button>
+          <span id="planInfo">Bấm trực tiếp vào nhóm lớp trong bảng ĐKMH để xem lịch</span>
+          <button id="nextPlan">Sau &gt;</button>
+          <button id="starPlanBtn" class="star-plan-btn" hidden>☆ Gắn sao phương án này</button>
+        </div>
         <div class="priority-bar">
           <div class="priority-head">
             <span class="priority-label">★ Lớp ưu tiên:</span>
@@ -503,22 +494,6 @@
             <button id="clearStarsBtn" class="secondary" hidden>Bỏ hết sao</button>
           </div>
           <div id="priorityChips"></div>
-        </div>
-
-        <div class="top-bar">
-          <div class="legend">
-            <span id="subjectLegend"><span class="legend-item"><span class="dot dot-ok"></span> Đã chọn (v)</span></span>
-            <span class="legend-item"><span class="dot dot-conflict"></span> Trùng lịch (x)</span>
-            <span class="legend-item"><span class="dot dot-star"></span> Lớp ưu tiên (★)</span>
-          </div>
-        </div>
-
-        <div id="matrixContainer"></div>
-        <div class="nav-bar plan-nav">
-          <button id="prevPlan">&lt; Trước</button>
-          <span id="planInfo">Bấm trực tiếp vào nhóm lớp trong bảng ĐKMH để xem lịch</span>
-          <button id="nextPlan">Sau &gt;</button>
-          <button id="starPlanBtn" class="star-plan-btn" hidden>☆ Gắn sao phương án này</button>
         </div>
         <div id="selectedDetails" class="summary-list"></div>
         <div class="analysis-card">
@@ -1468,31 +1443,6 @@
     subjectColors = new Map(codes.map((c, i) => [c, SUBJECT_COLORS[i % SUBJECT_COLORS.length]]));
   }
 
-  function renderSubjectLegend(groups) {
-    const wrap = $("subjectLegend");
-    wrap.replaceChildren();
-    if (!subjectColors.size) {
-      const item = document.createElement("span");
-      item.className = "legend-item";
-      const dot = document.createElement("span");
-      dot.className = "dot dot-ok";
-      item.append(dot, " Đã chọn (v)");
-      wrap.appendChild(item);
-      return;
-    }
-    const nameOf = new Map((groups || []).map((g) => [g.ma_mon, g.ten_mon || g.ma_mon]));
-    for (const [code, color] of subjectColors) {
-      const item = document.createElement("span");
-      item.className = "legend-item";
-      item.title = `${code} - ${nameOf.get(code) || ""}`;
-      const dot = document.createElement("span");
-      dot.className = "subj-dot";
-      dot.style.setProperty("--subj", color);
-      item.append(dot, ` ${nameOf.get(code) || code}`);
-      wrap.appendChild(item);
-    }
-  }
-
   function buildMatrixBand(groups, weeksSlice, startWeekNumber) {
     const cellMap = new Map();
     for (let wIdx = 0; wIdx < weeksSlice.length; wIdx++) {
@@ -1604,7 +1554,6 @@
     updateStarPlanBtn();
     highlightSelectedRows();
     buildSubjectColors(groups);
-    renderSubjectLegend(groups);
     const container = $("matrixContainer");
     container.replaceChildren();
     currentWeeks = getScheduleWeeks(rawNhomTo.length ? rawNhomTo : groups);

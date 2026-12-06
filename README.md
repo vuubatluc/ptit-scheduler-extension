@@ -42,7 +42,7 @@ Truy cập `https://dkmh.ptit.edu.vn/course-registration/` và đăng nhập nh�
 * API của trường luôn trả về mọi môn; **ĐIỀU KIỆN LỌC** chỉ được trang lọc trên trình duyệt. Vì vậy PTIT Scheduler **xếp lịch cho đúng các môn đang hiện trong bảng "DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ"** — muốn bớt/thêm môn, hãy đổi **ĐIỀU KIỆN LỌC** hoặc dùng ô tìm kiếm của bảng. Nên chọn **Số dòng: Tất cả** để bảng hiện đủ môn.
 
 ### 2.2. Bấm vào bảng & Ma trận 20 tuần
-* **Ghim nhóm:** Bấm vào một dòng nhóm lớp trên bảng ĐKMH → dòng đó được tô xanh và nhóm đó bị **ghim cứng** (máy giữ nguyên nhóm này khi xếp lịch); lịch hiển thị ngay trên ma trận 20 tuần: **mỗi môn một màu riêng** (chú thích màu theo tên môn ở phía trên ma trận và ở danh sách lớp bên dưới), ô đỏ `x` là trùng lịch. Bấm lại để bỏ ghim; nút **Xóa chọn** (cạnh nút **Lọc · Xếp lịch**) bỏ hết.
+* **Ghim nhóm:** Bấm vào một dòng nhóm lớp trên bảng ĐKMH → dòng đó được tô xanh và nhóm đó bị **ghim cứng** (máy giữ nguyên nhóm này khi xếp lịch); lịch hiển thị ngay trên ma trận 20 tuần: **mỗi môn một màu riêng** (ô màu tương ứng ở đầu mỗi dòng trong danh sách lớp bên dưới), ô đỏ `x` là trùng lịch. Bấm lại để bỏ ghim; nút **Xóa chọn** (cạnh nút **Lọc · Xếp lịch**) bỏ hết.
 * Các môn chưa ghim nhóm thì máy được tự do chọn nhóm tốt nhất.
 * **Khung giờ ma trận:** Tiết 1–5 (`7h–11h`), Tiết 6 (`12h`, nghỉ trưa), Tiết 7–14 (`13h–20h`).
 
@@ -70,7 +70,7 @@ Truy cập `https://dkmh.ptit.edu.vn/course-registration/` và đăng nhập nh�
 * Bấm **☆** → lớp đó thành **★** và được **đưa lên đầu bảng** (vạch vàng bên trái). Lớp gắn sao trước đứng trên. Bấm **★** lần nữa để bỏ.
 * **Mỗi môn chỉ gắn sao được 1 lớp.** Gắn sao một lớp khác của cùng môn sẽ **thay** lớp cũ (giữ nguyên thứ hạng ★), lớp cũ trở về vị trí cũ trong bảng.
 * Bấm sao **không** tick ô CHỌN và không làm gì khác trên trang của trường.
-* Các lớp đã gắn sao hiện ở mục **★ Lớp ưu tiên** ở đầu khung PTIT Scheduler: dùng `‹` `›` để đổi thứ tự, `×` để bỏ, **Bỏ hết sao** để xoá tất cả. Danh sách được lưu lại cho các lần mở sau; đổi cột sắp xếp của bảng vẫn giữ lớp có sao ở trên cùng.
+* Các lớp đã gắn sao hiện ở mục **★ Lớp ưu tiên** ngay dưới thanh chuyển phương án (bên dưới ma trận): dùng `‹` `›` để đổi thứ tự, `×` để bỏ, **Bỏ hết sao** để xoá tất cả. Danh sách được lưu lại cho các lần mở sau; đổi cột sắp xếp của bảng vẫn giữ lớp có sao ở trên cùng.
 * **Gắn sao cả phương án:** khi đang xem một phương án trên ma trận, bấm nút **☆ Gắn sao phương án này** (cạnh `< Trước` / `Sau >`) để gắn sao lớp của từng môn trong phương án đó (môn có tổ thực hành thì gắn sao dòng tổ; lớp đã gắn sao trước đó của cùng môn sẽ được thay) → chúng lên đầu bảng, tiện tick đăng ký. Bấm **★ Bỏ sao phương án này** để bỏ.
 * Khi bỏ sao, dòng đó **trở về đúng vị trí cũ** trong bảng (theo cách sắp xếp hiện tại của trang).
 * *Lưu ý:* chỉ đẩy được các dòng đang hiển thị ở trang hiện tại của bảng — nên chọn **Số dòng: Tất cả**.
