@@ -496,7 +496,7 @@
         <div class="priority-bar">
           <div class="priority-head">
             <span class="priority-label">★ Lớp ưu tiên:</span>
-            <span class="priority-hint" id="starHint">Bấm ☆ ở bên phải mỗi dòng trong bảng "Danh sách môn học mở đăng ký" để đưa lớp đó lên đầu bảng.</span>
+            <span class="priority-hint" id="starHint">Bấm ☆ ở bên phải mỗi dòng trong bảng "Danh sách môn học mở đăng ký" để đưa lớp đó lên đầu bảng. Mỗi môn chỉ gắn sao 1 lớp — gắn sao lớp khác sẽ thay lớp cũ.</span>
             <button id="clearStarsBtn" class="secondary" hidden>Bỏ hết sao</button>
           </div>
           <div id="priorityChips"></div>
@@ -680,9 +680,25 @@
     chrome.storage.local.set({ starredGroups: starredKeys });
   }
 
+  // Mỗi môn chỉ được gắn sao 1 lớp: gắn sao lớp khác của cùng môn sẽ thay lớp cũ (giữ nguyên thứ hạng ★).
+  const starSubject = (key) => String(key).split("|")[0];
+
+  function withStar(list, key) {
+    const i = list.findIndex((k) => starSubject(k) === starSubject(key));
+    if (i < 0) return list.concat(key);
+    const next = list.slice();
+    next[i] = key;
+    return next;
+  }
+
+  function onePerSubject(list) {
+    const seen = new Set();
+    return list.filter((k) => !seen.has(starSubject(k)) && seen.add(starSubject(k)));
+  }
+
   function toggleStar(key) {
     const wasStarred = starredKeys.includes(key);
-    starredKeys = wasStarred ? starredKeys.filter((k) => k !== key) : starredKeys.concat(key);
+    starredKeys = wasStarred ? starredKeys.filter((k) => k !== key) : withStar(starredKeys, key);
     saveStars();
     renderPriorityChips();
     reorderTableRows(!wasStarred);
@@ -740,25 +756,39 @@
   // ----- Gắn sao cả phương án đang xem trên ma trận -----
   let shownPlanGroups = [];
 
+  function rowKeyExists(key) {
+    const [ma, nhom, to] = key.split("|");
+    return !rawNhomTo.length || rawNhomTo.some((g) => g.ma_mon === ma && g.nhom_to === nhom && (g.to || "") === (to || ""));
+  }
+
+  function groupRowKeys(g) {
+    const ids = Array.isArray(g.sourceIds) && g.sourceIds.length
+      ? g.sourceIds
+      : [`${g.ma_mon}|${g.nhom_to}|${g.to || ""}`];
+    return ids.filter(rowKeyExists);
+  }
+
+  // Mọi dòng của bảng thuộc phương án (nhóm lý thuyết + tổ thực hành) — dùng để tô xanh.
   function planStarKeys(groups) {
-    const exists = (key) => {
-      const [ma, nhom, to] = key.split("|");
-      return !rawNhomTo.length || rawNhomTo.some((g) => g.ma_mon === ma && g.nhom_to === nhom && (g.to || "") === (to || ""));
-    };
+    const keys = [];
+    for (const g of groups || []) for (const id of groupRowKeys(g)) if (!keys.includes(id)) keys.push(id);
+    return keys;
+  }
+
+  // Lớp để gắn sao: 1 lớp mỗi môn — ưu tiên dòng tổ thực hành (dòng đăng ký), nếu không có thì dòng nhóm.
+  function planStarChoiceKeys(groups) {
     const keys = [];
     for (const g of groups || []) {
-      // Nhóm lý thuyết + tổ thực hành được gộp thành một lựa chọn: gắn sao cả hai dòng của bảng.
-      const ids = Array.isArray(g.sourceIds) && g.sourceIds.length
-        ? g.sourceIds
-        : [`${g.ma_mon}|${g.nhom_to}|${g.to || ""}`];
-      for (const id of ids) if (exists(id) && !keys.includes(id)) keys.push(id);
+      const ids = groupRowKeys(g);
+      const key = ids[ids.length - 1];
+      if (key && !keys.some((k) => starSubject(k) === starSubject(key))) keys.push(key);
     }
     return keys;
   }
 
   function updateStarPlanBtn() {
     const btn = $("starPlanBtn");
-    const keys = planStarKeys(shownPlanGroups);
+    const keys = planStarChoiceKeys(shownPlanGroups);
     btn.hidden = keys.length === 0;
     const all = keys.length > 0 && keys.every((k) => starredKeys.includes(k));
     btn.classList.toggle("on", all);
@@ -769,12 +799,12 @@
   }
 
   $("starPlanBtn").addEventListener("click", () => {
-    const keys = planStarKeys(shownPlanGroups);
+    const keys = planStarChoiceKeys(shownPlanGroups);
     if (!keys.length) return;
     const all = keys.every((k) => starredKeys.includes(k));
     starredKeys = all
       ? starredKeys.filter((k) => !keys.includes(k))
-      : starredKeys.concat(keys.filter((k) => !starredKeys.includes(k)));
+      : keys.reduce((list, k) => withStar(list, k), starredKeys);
     saveStars();
     renderPriorityChips();
     reorderTableRows(!all);
@@ -2099,7 +2129,7 @@
       pinnedSubjectCodes = new Set(webSelectedGroups.map((g) => g.ma_mon));
     }
     if (Array.isArray(res.starredGroups)) {
-      starredKeys = [...new Set(res.starredGroups.filter((k) => typeof k === "string" && k.includes("|")))];
+      starredKeys = onePerSubject([...new Set(res.starredGroups.filter((k) => typeof k === "string" && k.includes("|")))]);
     }
     renderPriorityChips();
     reorderTableRows();

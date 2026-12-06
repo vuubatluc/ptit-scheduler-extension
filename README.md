@@ -68,8 +68,9 @@ Truy cập `https://dkmh.ptit.edu.vn/course-registration/` và đăng nhập nh�
 ### 2.5. Gắn sao lớp ưu tiên → đẩy lên đầu bảng
 * Mỗi dòng (lớp tín chỉ) trong bảng **DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ** có thêm nút **☆** ở bên phải.
 * Bấm **☆** → lớp đó thành **★** và được **đưa lên đầu bảng** (vạch vàng bên trái). Lớp gắn sao trước đứng trên. Bấm **★** lần nữa để bỏ.
+* **Mỗi môn chỉ gắn sao được 1 lớp.** Gắn sao một lớp khác của cùng môn sẽ **thay** lớp cũ (giữ nguyên thứ hạng ★), lớp cũ trở về vị trí cũ trong bảng.
 * Bấm sao **không** tick ô CHỌN và không làm gì khác trên trang của trường.
 * Các lớp đã gắn sao hiện ở mục **★ Lớp ưu tiên** ở đầu khung PTIT Scheduler: dùng `‹` `›` để đổi thứ tự, `×` để bỏ, **Bỏ hết sao** để xoá tất cả. Danh sách được lưu lại cho các lần mở sau; đổi cột sắp xếp của bảng vẫn giữ lớp có sao ở trên cùng.
-* **Gắn sao cả phương án:** khi đang xem một phương án trên ma trận, bấm nút **☆ Gắn sao phương án này** (cạnh `< Trước` / `Sau >`) để gắn sao tất cả lớp của phương án đó (nhóm lý thuyết + tổ thực hành) → chúng lên đầu bảng, tiện tick đăng ký. Bấm **★ Bỏ sao phương án này** để bỏ.
+* **Gắn sao cả phương án:** khi đang xem một phương án trên ma trận, bấm nút **☆ Gắn sao phương án này** (cạnh `< Trước` / `Sau >`) để gắn sao lớp của từng môn trong phương án đó (môn có tổ thực hành thì gắn sao dòng tổ; lớp đã gắn sao trước đó của cùng môn sẽ được thay) → chúng lên đầu bảng, tiện tick đăng ký. Bấm **★ Bỏ sao phương án này** để bỏ.
 * Khi bỏ sao, dòng đó **trở về đúng vị trí cũ** trong bảng (theo cách sắp xếp hiện tại của trang).
 * *Lưu ý:* chỉ đẩy được các dòng đang hiển thị ở trang hiện tại của bảng — nên chọn **Số dòng: Tất cả**.
