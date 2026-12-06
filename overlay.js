@@ -45,12 +45,8 @@
 
   // Tiêu chí đang bật VÀ thực sự có tác dụng (VD: "Tránh tiết" chưa chọn tiết nào thì không tính).
   // Chỉ các tiêu chí này mới được chia trọng số, để tiêu chí rỗng không làm loãng các tiêu chí khác.
-  // "Ưu tiên giảng viên" không hiện ở mục ②: tự bật khi có GV được chọn ưu tiên (xanh) ở mục ③,
-  // luôn xếp sau cùng (ít quan trọng nhất) so với các tiêu chí ở ②.
   function activeSoftOrder() {
-    const order = softPriorityOrder.filter((key) => key !== "preferredLecturer" && Core.softCriterionActive(key, constraintsState));
-    if (Core.softCriterionActive("preferredLecturer", constraintsState)) order.push("preferredLecturer");
-    return order;
+    return softPriorityOrder.filter((key) => key !== "preferredLecturer" && Core.softCriterionActive(key, constraintsState));
   }
 
   function syncSoftWeightsFromOrder() {
@@ -398,11 +394,11 @@
       .lec-count { font-size: 10.5px; font-weight: 600; color: #2b8a3e; background: #ebfbee; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
       .lec-count.warn { color: #e67700; background: #fff4e6; }
       .lec-count.zero { color: #fff; background: #c92a2a; border-radius: 4px; padding: 0 5px; }
-      .pill.pref { background: #2b8a3e; border-color: #2b8a3e; color: #fff; }
+      .pill.req { background: #2b8a3e; border-color: #2b8a3e; color: #fff; }
       .lec-legend { font-weight: 700; border-radius: 3px; padding: 0 4px; color: #fff; }
-      .lec-legend.pref { background: #2b8a3e; }
+      .lec-legend.req { background: #2b8a3e; }
       .lec-legend.excl { background: #b91c1c; }
-      .chip.pref { color: #2b8a3e; background: #ebfbee; border-color: #b2f2bb; }
+      .chip.req { color: #2b8a3e; background: #ebfbee; border-color: #b2f2bb; }
       .pill:disabled { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
       .soft-off { font-size: 10.5px; font-weight: 600; color: #e67700; background: #fff4e6; border-radius: 4px; padding: 1px 5px; flex: none; }
       .fx-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: #212529; flex-wrap: wrap; }
@@ -533,7 +529,7 @@
 
             <section class="fx-col">
               <div class="fx-title"><span class="fx-step">3</span>Giảng viên theo môn
-                <small>bấm tên: <span class="lec-legend pref">ưu tiên</span> → <span class="lec-legend excl">loại</span> → bỏ chọn</small></div>
+                <small>bắt buộc · bấm tên: <span class="lec-legend req">chỉ học GV này</span> → <span class="lec-legend excl">loại</span> → bỏ chọn</small></div>
               <div id="lecturerBySubject" class="lec-groups"></div>
               <div id="excludeLecturerChips" class="chips"></div>
             </section>
@@ -836,7 +832,7 @@
 
   const weightLabels = {
     avoidPeriods: "Tránh tiết", weekend: "Nghỉ cuối tuần",
-    gaps: "Ít tiết trống", daysOnCampus: "Học ít ngày", halfDays: "Ít buổi học", preferredLecturer: "Giảng viên ưu tiên", daysOff: "Ngày muốn nghỉ"
+    gaps: "Ít tiết trống", daysOnCampus: "Học ít ngày", halfDays: "Ít buổi học", daysOff: "Ngày muốn nghỉ"
   };
 
 
@@ -915,26 +911,28 @@
 
   function lecturerState(code, name) {
     if (lecList(constraintsState.hard.excludeLecturersBy, code).includes(name)) return "excl";
-    if (lecList(constraintsState.soft.preferLecturersBy, code).includes(name)) return "pref";
+    if (lecList(constraintsState.hard.requireLecturersBy, code).includes(name)) return "req";
     return "";
   }
 
   // Bấm tên GV: bỏ chọn → ưu tiên (xanh) → loại (đỏ) → bỏ chọn. Chỉ áp dụng cho đúng môn đó.
+  // Bấm tên GV: bỏ chọn → bắt buộc (xanh, chỉ chọn nhóm của GV này) → loại (đỏ) → bỏ chọn.
+  // Cả hai đều là điều kiện bắt buộc và chỉ áp dụng cho đúng môn đó.
   function cycleLecturer(code, name) {
     changeConstraints(() => {
-      const hard = constraintsState.hard, soft = constraintsState.soft;
+      const hard = constraintsState.hard;
       hard.excludeLecturersBy ||= {};
-      soft.preferLecturersBy ||= {};
+      hard.requireLecturersBy ||= {};
       const state = lecturerState(code, name);
-      setLec(soft.preferLecturersBy, code, name, state === "");
-      setLec(hard.excludeLecturersBy, code, name, state === "pref");
+      setLec(hard.requireLecturersBy, code, name, state === "");
+      setLec(hard.excludeLecturersBy, code, name, state === "req");
     });
   }
 
   function clearLecturer(code, name) {
     changeConstraints(() => {
       setLec(constraintsState.hard.excludeLecturersBy ||= {}, code, name, false);
-      setLec(constraintsState.soft.preferLecturersBy ||= {}, code, name, false);
+      setLec(constraintsState.hard.requireLecturersBy ||= {}, code, name, false);
     });
   }
 
@@ -1022,8 +1020,8 @@
       for (const name of names) {
         shown.add(`${code}|${name}`);
         const state = lecturerState(code, name);
-        const pill = makePill(name, state === "excl", () => cycleLecturer(code, name), "small" + (state === "pref" ? " pref" : ""));
-        const stateText = state === "pref" ? " · đang ưu tiên" : state === "excl" ? " · đang loại" : "";
+        const pill = makePill(name, state === "excl", () => cycleLecturer(code, name), "small" + (state === "req" ? " req" : ""));
+        const stateText = state === "req" ? " · bắt buộc học GV này" : state === "excl" ? " · đang loại" : "";
         pill.title = `${name} — dạy ${counts.get(name)} nhóm của ${code}${stateText}`;
         pills.appendChild(pill);
       }
@@ -1037,14 +1035,14 @@
       wrap.appendChild(group);
     }
 
-    // GV đã ưu tiên/loại nhưng môn đó không còn trong bảng ĐKMH: vẫn hiện để bỏ được.
+    // GV đã chọn bắt buộc/loại nhưng môn đó không còn trong bảng ĐKMH: vẫn hiện để bỏ được.
     const leftovers = [
       ...Object.entries(constraintsState.hard.excludeLecturersBy || {}).flatMap(([code, list]) => list.map((name) => ({ code, name, cls: "" }))),
-      ...Object.entries(constraintsState.soft.preferLecturersBy || {}).flatMap(([code, list]) => list.map((name) => ({ code, name, cls: "pref" })))
+      ...Object.entries(constraintsState.hard.requireLecturersBy || {}).flatMap(([code, list]) => list.map((name) => ({ code, name, cls: "req" })))
     ];
     for (const { code, name, cls } of leftovers) {
       if (shown.has(`${code}|${name}`)) continue;
-      chips.appendChild(makeChip(`${cls ? "Ưu tiên" : "Loại"} ${name} (${code})`, () => clearLecturer(code, name), cls));
+      chips.appendChild(makeChip(`${cls ? "Chỉ GV" : "Loại"} ${name} (${code})`, () => clearLecturer(code, name), cls));
     }
   }
 
@@ -1237,7 +1235,8 @@
     // Đếm theo loại điều kiện (nghỉ 3 thứ vẫn là 1 điều kiện "Nghỉ hẳn").
     const hard = constraintsState.hard;
     const excludedLecturers = Object.values(hard.excludeLecturersBy || {}).some((v) => v.length);
-    const hardCount = [hard.onlyAvailable, (hard.forbiddenDays || []).length, hard.maxDaysPerWeek, hard.maxPeriodsPerDay, excludedLecturers]
+    const requiredLecturers = Object.values(hard.requireLecturersBy || {}).some((v) => v.length);
+    const hardCount = [hard.onlyAvailable, (hard.forbiddenDays || []).length, hard.maxDaysPerWeek, hard.maxPeriodsPerDay, excludedLecturers, requiredLecturers]
       .filter(Boolean).length;
     const softCount = activeSoftOrder().length;
     const parts = [];
@@ -1270,12 +1269,12 @@
         forbiddenDays: h.forbiddenDays || [],
         maxDaysPerWeek: h.maxDaysPerWeek || null,
         maxPeriodsPerDay: h.maxPeriodsPerDay || null,
-        excludeLecturersBy: h.excludeLecturersBy || {}
+        excludeLecturersBy: h.excludeLecturersBy || {},
+        requireLecturersBy: h.requireLecturersBy || {}
       },
       soft: {
         avoidPeriods: s.avoidPeriods || [],
-        preferDaysOff: s.preferDaysOff || [],
-        preferLecturersBy: s.preferLecturersBy || {}
+        preferDaysOff: s.preferDaysOff || []
       }
     };
     const json = JSON.stringify(data);
@@ -1311,7 +1310,9 @@
     hard.excludeLecturersBy = lecMap(h.excludeLecturersBy);
     soft.avoidPeriods = ints(s.avoidPeriods, 1, 14);
     soft.preferDaysOff = ints(s.preferDaysOff, 2, 8);
-    soft.preferLecturersBy = lecMap(s.preferLecturersBy);
+    // Bản cũ lưu GV "ưu tiên" (xanh) ở soft.preferLecturersBy: nay là bắt buộc.
+    hard.requireLecturersBy = lecMap(h.requireLecturersBy || s.preferLecturersBy);
+    soft.preferLecturersBy = {};
     if (Array.isArray(data.order)) softPriorityOrder = [...new Set(data.order.filter((k) => SOFT_KEYS.has(k)))];
     syncSoftWeightsFromOrder();
   }
@@ -1605,11 +1606,6 @@
   }
 
   function formatAnalysisDetail(key, part) {
-    if (key === "preferredLecturer") {
-      const total = part.wanted || 0;
-      const matched = Math.max(0, total - Math.round(part.value || 0));
-      return `${matched}/${total} môn đúng GV ưu tiên`;
-    }
     const v = Number(part.value || 0);
     const valStr = Number.isInteger(v) ? String(v) : v.toFixed(1);
     if (key === "daysOnCampus") return `${valStr} ngày/tuần`;
@@ -1651,7 +1647,7 @@
     meta.textContent = `Điểm ${scoreTotal.toFixed(1)}/100${tcPart}`;
 
     const active = activeSoftOrder();
-    const shownKeys = [...softPriorityOrder.filter((k) => k !== "preferredLecturer"), ...(active.includes("preferredLecturer") ? ["preferredLecturer"] : [])];
+    const shownKeys = softPriorityOrder.filter((k) => k !== "preferredLecturer");
     if (!shownKeys.length) {
       const empty = document.createElement("span");
       empty.className = "analysis-empty";
@@ -1770,6 +1766,8 @@
         constraintsState.hard.excludeLecturers = constraintsState.hard.excludeLecturers.filter((l) => l !== u.value);
       } else if (u.type === "excludeLecturerBy") {
         setLec(constraintsState.hard.excludeLecturersBy ||= {}, u.value.courseId, u.value.lecturer, false);
+      } else if (u.type === "requireLecturersBy") {
+        delete (constraintsState.hard.requireLecturersBy ||= {})[u.value];
       } else if (u.type === "maxPeriodsPerDay") {
         constraintsState.hard.maxPeriodsPerDay = null;
       } else if (u.type === "maxConsecutivePeriods") {

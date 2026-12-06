@@ -486,7 +486,7 @@
   const SCORE_EPS = 1e-9;
 
   function defaultConstraints() {
-    return { hard: { onlyAvailable: true, campuses: [], forbiddenDays: [], forbiddenPeriods: [], excludeLecturers: [], excludeLecturersBy: {}, requireLecturers: {}, mustInclude: [], excludeGroups: [], pinnedGroups: [] },
+    return { hard: { onlyAvailable: true, campuses: [], forbiddenDays: [], forbiddenPeriods: [], excludeLecturers: [], excludeLecturersBy: {}, requireLecturersBy: {}, requireLecturers: {}, mustInclude: [], excludeGroups: [], pinnedGroups: [] },
       soft: { weights: { ...WEIGHTS }, avoidPeriods: [], preferLecturers: [], preferLecturersBy: {}, preferDaysOff: [] } };
   }
   function migratePreferences(prefs = {}, pins = []) {
@@ -657,6 +657,9 @@
     if (pins.some(id => !(group.sourceIds || [group.id]).includes(id))) return false;
     if ((hard.excludeLecturers || []).some(name => group.lecturers.includes(name))) return false;
     if (lecturerMapFor(hard.excludeLecturersBy, group.courseId).some(name => group.lecturers.includes(name))) return false;
+    // Bắt buộc GV theo môn: nhóm phải do ít nhất một trong các GV đã chọn dạy.
+    const required = lecturerMapFor(hard.requireLecturersBy, group.courseId);
+    if (required.length && !required.some(name => group.lecturers.includes(name))) return false;
     if ((hard.requireLecturers?.[group.courseId] || []).some(name => !group.lecturers.includes(name))) return false;
     return group.sessions.every(s => !hard.forbiddenDays?.includes(s.thu) &&
       !(hard.forbiddenPeriods || []).some(p => p.day === s.thu && p.from <= s.endPeriod && s.startPeriod <= p.to));
@@ -964,6 +967,7 @@
         campuses: [...(h.campuses || [])],
         excludeLecturers: [...(h.excludeLecturers || [])],
         excludeLecturersBy: cloneLecturerMap(h.excludeLecturersBy),
+        requireLecturersBy: cloneLecturerMap(h.requireLecturersBy),
         requireLecturers: Array.isArray(h.requireLecturers) ? [...h.requireLecturers] : { ...(h.requireLecturers || {}) }
       },
       soft: {
@@ -1013,6 +1017,9 @@
         units.push({ type: "excludeLecturerBy", value: { courseId: cid, lecturer: lec }, label: `Bỏ loại GV ${lec} (${cid})` });
       }
     }
+    for (const [cid, names] of Object.entries(hard.requireLecturersBy || {})) {
+      if (names?.length) units.push({ type: "requireLecturersBy", value: cid, label: `Bỏ bắt buộc GV ${names.join(", ")} (${cid})` });
+    }
     if (Array.isArray(hard.requireLecturers)) {
       for (const lec of hard.requireLecturers) {
         units.push({ type: "requireLecturer", value: lec, label: `Bỏ bắt buộc GV ${lec}` });
@@ -1061,6 +1068,8 @@
         const by = nextConstraints.hard.excludeLecturersBy;
         const rest = (by[u.value.courseId] || []).filter(l => l !== u.value.lecturer);
         if (rest.length) by[u.value.courseId] = rest; else delete by[u.value.courseId];
+      } else if (u.type === "requireLecturersBy") {
+        delete nextConstraints.hard.requireLecturersBy[u.value];
       } else if (u.type === "requireLecturer") {
         if (Array.isArray(nextConstraints.hard.requireLecturers)) {
           nextConstraints.hard.requireLecturers = nextConstraints.hard.requireLecturers.filter(l => l !== u.value);
