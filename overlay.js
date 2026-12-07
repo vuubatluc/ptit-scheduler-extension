@@ -28,6 +28,7 @@
   let tableSubjects = { codes: null, partial: false, filter: "", signature: "" };
   // Môn trong bảng nhưng tạm bỏ qua khi xếp lịch (do áp dụng gợi ý "bỏ môn"); xoá khi bảng đổi.
   let droppedSubjectCodes = new Set();
+  let hasSolvedOnce = false;
   let pinnedSubjectCodes = new Set();
   let validSchedules = [];
   let currentPlanIndex = 0;
@@ -69,7 +70,7 @@
       return '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
     }
   })();
-  host.style.cssText = "display:block;width:100%;max-width:1440px;margin:10px auto 14px;padding:0 10px;box-sizing:border-box;";
+  host.style.cssText = "display:block;width:100%;margin:10px auto 14px;padding:0;box-sizing:border-box;";
   host.style.setProperty("--ptit-font", pageFont);
   const shadow = host.attachShadow({ mode: "open" });
 
@@ -112,13 +113,15 @@
       }
       .header-btn:hover { background: rgba(255,255,255,0.24); }
 
-      .shell-body { padding: 12px 14px; background: #fff; display: flex; flex-direction: column; gap: 10px; }
+      /* Ma trận bên trái, bộ lọc bên phải; không đủ chỗ (ma trận ≥ 920px + bộ lọc ≥ 420px) thì bộ lọc xuống dưới. */
+      .shell-body { padding: 12px 14px; background: #fff; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+      .main-col { flex: 3 1 920px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+      .side-col { flex: 1 1 420px; min-width: 0; container-type: inline-size; }
 
       .nav-bar { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #212529; flex-wrap: wrap; }
       .nav-bar button { padding: 4px 10px; border: 1px solid #ced4da; background: #fff; color: #212529; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 500; }
       .nav-bar button:hover { background: #f8f9fa; }
       .plan-nav { justify-content: center; font-size: 12.5px; padding: 6px 8px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
-      .fx-footer #clearAllBtn { padding: 6px 12px; font-size: 12px; margin: 0; width: auto; }
 
       /* MA TRẬN 10 TUẦN/HÀNG KIỂU PTIT */
       #matrixContainer {
@@ -199,15 +202,37 @@
       }
       table.matrix td.slot-conflict:hover { background: #dc2626; }
 
-      .summary-list {
-        font-size: 12.5px;
-        color: #212529;
-        line-height: 1.6;
-        padding: 4px 2px 0;
+      /* Danh sách môn của phương án đang xem: mỗi môn một dòng, nút × để bỏ môn khỏi lịch. */
+      .summary-list { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #212529; }
+      .summary-list:empty { display: none; }
+      .subj-rows {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+        gap: 4px 10px;
       }
-      .summary-item { display: flex; align-items: center; gap: 6px; }
+      .summary-item {
+        display: flex; align-items: center; gap: 8px; min-width: 0;
+        padding: 5px 6px 5px 8px; border: 1px solid #e9ecef; border-left: 4px solid var(--subj, #adb5bd);
+        border-radius: 6px; background: #fff;
+      }
+      .summary-item:hover { background: #f8f9fa; }
       .subj-dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; background: var(--subj); border: 1px solid rgba(0,0,0,.25); }
+      .subj-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+      .subj-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .subj-sub { font-size: 11.5px; color: #868e96; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
       .summary-item .gv-tag { color: #b91c1c; font-weight: 600; }
+      .summary-item .gv-tag.unknown { color: #adb5bd; font-weight: 500; font-style: italic; }
+      .subj-remove {
+        flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1px solid transparent;
+        background: transparent; color: #868e96; font-size: 15px; line-height: 1; cursor: pointer; padding: 0;
+      }
+      .subj-remove:hover { color: #fff; background: #b91c1c; border-color: #b91c1c; }
+      .dropped-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: #868e96; }
+      .dropped-chip {
+        border: 1px dashed #ced4da; background: #f8f9fa; color: #495057; border-radius: 999px;
+        padding: 2px 10px; font-size: 11.5px; cursor: pointer;
+      }
+      .dropped-chip:hover { border-style: solid; border-color: #2b8a3e; color: #2b8a3e; background: #ebfbee; }
 
       .status-bar { font-size: 11.5px; color: #495057; background: #f8f9fa; padding: 5px 8px; border-radius: 4px; border: 1px solid #dee2e6; }
       .status-bar:empty { display: none; }
@@ -315,12 +340,17 @@
       }
       .diagnosis-row:first-of-type { border-top: none; }
       .diagnosis-text { flex: 1; min-width: 0; }
+      .analysis-panel { border: 1px solid #dee2e6; border-radius: 6px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+      .analysis-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+      .analysis-title { font-size: 13px; font-weight: 700; color: #212529; }
       .analysis-list {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        column-gap: 18px;
+        row-gap: 0;
         font-size: 12px;
       }
+      .analysis-list > .analysis-empty, .analysis-list > .analysis-note { grid-column: 1 / -1; }
       .analysis-empty {
         font-size: 11.5px;
         color: #868e96;
@@ -334,7 +364,6 @@
         padding: 3px 0;
         border-bottom: 1px solid #f1f3f5;
       }
-      .analysis-row:last-child { border-bottom: none; }
       .analysis-name { color: #212529; font-weight: 500; }
       .analysis-meta { color: #868e96; font-size: 11px; margin-left: 4px; font-weight: 400; }
       .analysis-penalty { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -376,17 +405,35 @@
       details.tools-drawer > summary { display: flex; align-items: center; gap: 6px; }
       .fx {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1px;
+        background: #f1f3f5;
         border-bottom: 1px solid #e9ecef;
       }
-      @media (max-width: 640px) { .fx { grid-template-columns: minmax(0, 1fr); } }
-      .fx-col { padding: 12px; min-width: 0; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid #f1f3f5; }
-      .fx-col:nth-child(2n) { border-right: none; }
-      .fx-col:nth-child(n+3) { border-top: 1px solid #f1f3f5; }
-      @media (max-width: 640px) { .fx-col { border-right: none; } .fx-col:nth-child(n+2) { border-top: 1px solid #f1f3f5; } }
+      /* Đường kẻ giữa các mục là khe 1px của lưới (nền xám), đúng ở mọi số cột. */
+      .fx-col { padding: 12px; min-width: 0; display: flex; flex-direction: column; gap: 10px; background: #fff; }
+      @container (max-width: 1300px) { .fx { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .subj-pick-actions { display: flex; gap: 6px; margin-top: -4px; }
+      .mini-btn { border: 1px solid #ced4da; background: #fff; color: #495057; border-radius: 4px; padding: 2px 9px; font-size: 11.5px; cursor: pointer; }
+      .mini-btn:hover:not(:disabled) { background: #f1f3f5; }
+      .mini-btn:disabled { opacity: .45; cursor: default; }
+      .subj-pick-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
+      .subj-pick-empty { font-size: 11.5px; color: #868e96; font-style: italic; }
+      .subj-pick {
+        display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 5px; cursor: pointer;
+        border-left: 3px solid var(--subj, transparent); font-size: 12.5px;
+      }
+      .subj-pick:hover { background: #f8f9fa; }
+      .subj-pick input { margin: 0; accent-color: #b91c1c; flex: none; }
+      .subj-pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+      .subj-pick-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .subj-pick-code { font-size: 11px; color: #868e96; }
+      .subj-pick.off .subj-pick-name { color: #adb5bd; text-decoration: line-through; }
+      .subj-pick-seats { font-size: 11px; color: #2b8a3e; white-space: nowrap; }
+      .subj-pick-seats.none { color: #b91c1c; }
+      @container (max-width: 680px) { .fx { grid-template-columns: minmax(0, 1fr); } }
       .fx-note { font-size: 11px; color: #868e96; line-height: 1.4; }
-      .fx-title small.analysis-score { font-weight: 700; color: #1c7ed6; font-size: 12px; }
+      .analysis-score { font-weight: 700; color: #1c7ed6; font-size: 12px; }
       .analysis-row.off .analysis-name { color: #adb5bd; }
       .lec-groups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; max-height: 300px; }
       .lec-group { border: 1px solid #e9ecef; border-radius: 6px; padding: 5px 7px; background: #fcfcfd; max-width: 100%; }
@@ -461,8 +508,9 @@
         padding: 9px 12px; background: #fff;
         position: sticky; bottom: 0; z-index: 1;
       }
-      .fx-summary { font-size: 12px; color: #495057; flex: 1; min-width: 0; }
-      .fx-footer #filterHint { font-size: 12px; color: #b91c1c; font-weight: 600; }
+      .fx-summary { font-size: 12px; color: #495057; flex: 1 1 180px; min-width: 0; }
+      .fx-footer #filterHint { font-size: 12px; color: #b91c1c; font-weight: 600; flex: 1 1 200px; }
+      .fx-footer #filterHint:empty { display: none; }
       .fx-footer #applyFilterBtn { width: auto; padding: 8px 22px; font-size: 13px; margin: 0; border-radius: 6px; }
       .fx-footer #undoConstraints { padding: 6px 10px; font-size: 12px; }
     </style>
@@ -476,12 +524,19 @@
       </div>
 
       <div class="shell-body">
+       <div class="main-col">
         <div id="matrixContainer"></div>
         <div class="nav-bar plan-nav">
           <button id="prevPlan">&lt; Trước</button>
           <span id="planInfo">Bấm trực tiếp vào nhóm lớp trong bảng ĐKMH để xem lịch</span>
           <button id="nextPlan">Sau &gt;</button>
           <button id="starPlanBtn" class="star-plan-btn" hidden>☆ Gắn sao phương án này</button>
+        </div>
+        <div class="analysis-panel">
+          <div class="analysis-head"><span class="analysis-title">Phân tích điểm</span><small id="analysisMeta" class="analysis-score"></small></div>
+          <div id="analysisList" class="analysis-list">
+            <span class="analysis-empty">Bấm nút Lọc hoặc chọn nhóm trên bảng để xem phân tích điểm.</span>
+          </div>
         </div>
         <div class="priority-bar">
           <div class="priority-head">
@@ -500,12 +555,23 @@
           <ul id="dataReportList" class="data-report-list"></ul>
         </details>
         <div id="tableStatus" class="status-bar" role="status"></div>
+       </div>
 
+       <div class="side-col">
         <details class="tools-drawer" open>
           <summary id="filterDrawerSummary">Bộ lọc</summary>
           <div class="fx">
             <section class="fx-col">
-              <div class="fx-title"><span class="fx-step">1</span>Bắt buộc <small>không đạt sẽ bị loại</small></div>
+              <div class="fx-title"><span class="fx-step">1</span>Môn xếp lịch <small id="subjectPickMeta"></small></div>
+              <div class="subj-pick-actions">
+                <button type="button" id="pickAllSubjects" class="mini-btn">Tất cả</button>
+                <button type="button" id="pickNoSubjects" class="mini-btn">Bỏ hết</button>
+              </div>
+              <div id="subjectPicker" class="subj-pick-list"></div>
+            </section>
+
+            <section class="fx-col">
+              <div class="fx-title"><span class="fx-step">2</span>Bắt buộc <small>không đạt sẽ bị loại</small></div>
               <label class="fx-switch"><input type="checkbox" id="onlyAvailable" checked /><span class="fx-knob"></span>Chỉ lớp còn chỗ</label>
               <div class="fx-field">
                 <div class="fx-label">Nghỉ hẳn</div>
@@ -523,32 +589,26 @@
             </section>
 
             <section class="fx-col">
-              <div class="fx-title"><span class="fx-step">2</span>Ưu tiên <small>bật tiêu chí · ▲▼ đổi thứ tự, #1 quan trọng nhất</small></div>
+              <div class="fx-title"><span class="fx-step">3</span>Ưu tiên <small>bật tiêu chí · ▲▼ đổi thứ tự, #1 quan trọng nhất</small></div>
               <div id="softList" class="soft-list"></div>
             </section>
 
             <section class="fx-col">
-              <div class="fx-title"><span class="fx-step">3</span>Giảng viên theo môn
+              <div class="fx-title"><span class="fx-step">4</span>Giảng viên theo môn
                 <small>bắt buộc · bấm tên: <span class="lec-legend req">chỉ học GV này</span> → <span class="lec-legend excl">loại</span> → bỏ chọn</small></div>
               <div id="lecturerBySubject" class="lec-groups"></div>
               <div id="excludeLecturerChips" class="chips"></div>
             </section>
 
-            <section class="fx-col">
-              <div class="fx-title"><span class="fx-step">4</span>Phân tích điểm <small id="analysisMeta" class="analysis-score"></small></div>
-              <div id="analysisList" class="analysis-list">
-                <span class="analysis-empty">Bấm nút Lọc hoặc chọn nhóm trên bảng để xem phân tích điểm.</span>
-              </div>
-            </section>
           </div>
           <div class="fx-footer">
             <button id="undoConstraints" class="secondary" title="Hoàn tác thay đổi điều kiện gần nhất">↶ Hoàn tác</button>
             <span id="filterSummaryText" class="fx-summary"></span>
             <span id="filterHint"></span>
-            <button id="clearAllBtn" class="secondary" title="Bỏ ghim mọi nhóm đã bấm trên bảng ĐKMH">Xóa chọn</button>
             <button id="applyFilterBtn" class="primary">Lọc · Xếp lịch</button>
           </div>
         </details>
+       </div>
       </div>
     </div>
   `;
@@ -620,7 +680,87 @@
     return /^\/course-registration(\/|$)/i.test(location.pathname);
   }
 
+  // Khung của trang chỉ rộng ~1140px: cho extension "tràn" ra gần hết bề ngang cửa sổ.
+  // Không đoán bố cục của trang: (1) giới hạn trong vùng nhìn thấy của mọi phần tử cha có cắt phần tràn
+  // (overflow khác visible) và của cửa sổ, chừa lề HOST_GUTTER; (2) đặt width rồi đo vị trí thật và chỉnh
+  // margin-left cho tới khi mép trái khớp (đúng cả khi phần tử cha căn giữa con bằng flex).
+  const HOST_GUTTER = 16;
+  const HOST_MAX_WIDTH = 1920;
+
+  // Thanh bên (navbar/sidebar) cố định của trang đè lên nội dung chứ không cắt phần tràn, nên phải tránh riêng:
+  // - vùng <main> / AppShell-main trải gần hết cửa sổ: chỉ dùng phần trong padding (Mantine chừa padding đúng bằng bề rộng thanh bên);
+  // - mọi thanh bên position fixed/sticky bám mép trái/phải cửa sổ.
+  const SIDEBAR_SELECTOR = "nav, aside, header, [class*='AppShell-navbar'], [class*='AppShell-aside'], [class*='Navbar'], [class*='navbar'], [class*='sidebar' i], [class*='Drawer']";
+
+  function hostVisibleBounds() {
+    const viewport = document.documentElement.clientWidth;
+    let left = 0;
+    let right = viewport;
+    for (let el = host.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      const isShellMain = (el.tagName === "MAIN" || /AppShell-main/.test(el.className || "")) && rect.width >= viewport * 0.9;
+      if (isShellMain) {
+        left = Math.max(left, rect.left + el.clientLeft + (parseFloat(cs.paddingLeft) || 0));
+        right = Math.min(right, rect.left + el.clientLeft + el.clientWidth - (parseFloat(cs.paddingRight) || 0));
+      } else if (cs.overflowX !== "visible") {
+        left = Math.max(left, rect.left + el.clientLeft);
+        right = Math.min(right, rect.left + el.clientLeft + el.clientWidth);
+      }
+    }
+    for (const bar of document.querySelectorAll(SIDEBAR_SELECTOR)) {
+      if (bar === host || host.contains(bar) || bar.contains(host)) continue;
+      const pos = getComputedStyle(bar).position;
+      if (pos !== "fixed" && pos !== "sticky") continue;
+      const rect = bar.getBoundingClientRect();
+      if (!rect.width || rect.height < window.innerHeight * 0.4) continue; // bỏ qua header ngang / phần tử ẩn
+      if (rect.left <= 1 && rect.right < viewport / 2) left = Math.max(left, rect.right + HOST_GUTTER);
+      else if (rect.right >= viewport - 1 && rect.left > viewport / 2) right = Math.min(right, rect.left - HOST_GUTTER);
+    }
+    return { left: Math.max(left, HOST_GUTTER), right: Math.min(right, viewport - HOST_GUTTER) };
+  }
+
+  function setHostStyle(prop, value) {
+    if (host.style[prop] !== value) host.style[prop] = value;
+  }
+
+  function fitHostWidth() {
+    if (!host.parentElement) return;
+    const bounds = hostVisibleBounds();
+    const parentWidth = host.parentElement.clientWidth;
+    // Không bao giờ hẹp hơn chỗ trang vốn dành cho extension.
+    const width = Math.round(Math.max(Math.min(bounds.right - bounds.left, HOST_MAX_WIDTH), Math.min(parentWidth, bounds.right - bounds.left)));
+    const targetLeft = Math.round(bounds.left + (bounds.right - bounds.left - width) / 2);
+    setHostStyle("maxWidth", "none");
+    setHostStyle("marginRight", "0px");
+    setHostStyle("width", `${width}px`);
+    for (let i = 0; i < 4; i++) {
+      const diff = targetLeft - host.getBoundingClientRect().left;
+      if (Math.abs(diff) < 1) break;
+      const current = parseFloat(host.style.marginLeft) || 0;
+      setHostStyle("marginLeft", `${Math.round(current + diff)}px`);
+    }
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(fitHostWidth));
+  // Mở/đóng thanh bên làm vùng nội dung đổi bề ngang mà không có sự kiện resize của cửa sổ.
+  let observedHostParent = null;
+  const hostParentObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => requestAnimationFrame(fitHostWidth))
+    : null;
+  function watchHostParent() {
+    if (!hostParentObserver || host.parentElement === observedHostParent) return;
+    if (observedHostParent) hostParentObserver.unobserve(observedHostParent);
+    observedHostParent = host.parentElement;
+    if (observedHostParent) hostParentObserver.observe(observedHostParent);
+  }
+
   function mountHost() {
+    placeHost();
+    watchHostParent();
+    fitHostWidth();
+  }
+
+  function placeHost() {
     if (!isCourseRegistrationPage()) {
       if (host.parentElement) host.remove();
       return;
@@ -1011,7 +1151,7 @@
       const count = document.createElement("span");
       count.className = "lec-count" + (ok === 0 ? " zero" : ok <= 2 ? " warn" : "");
       count.textContent = ok === 0 ? "không còn nhóm nào" : `còn ${ok}/${total} nhóm`;
-      count.title = "Số nhóm của môn còn thỏa các điều kiện bắt buộc (① và GV bị loại)";
+      count.title = "Số nhóm của môn còn thỏa các điều kiện bắt buộc (② và GV bắt buộc/bị loại)";
       title.append(sub, count);
 
       const pills = document.createElement("div");
@@ -1049,7 +1189,7 @@
   function softInactiveReason(key) {
     const soft = constraintsState.soft;
     if (key === "avoidPeriods") return "chưa chọn tiết";
-    if (key === "daysOff") return (soft.preferDaysOff || []).length ? "đã nghỉ hẳn ở ①" : "chưa chọn thứ";
+    if (key === "daysOff") return (soft.preferDaysOff || []).length ? "đã nghỉ hẳn ở ②" : "chưa chọn thứ";
     return "không tác dụng";
   }
 
@@ -1153,7 +1293,7 @@
             }), "soft small");
             if (forbidden.has(val)) {
               pill.disabled = true;
-              pill.title = `${lbl} đã chọn "Nghỉ hẳn" ở ① — không cần ưu tiên nữa`;
+              pill.title = `${lbl} đã chọn "Nghỉ hẳn" ở ② — không cần ưu tiên nữa`;
             }
             pills.appendChild(pill);
           }
@@ -1182,11 +1322,15 @@
 
   // Môn được xếp lịch = các môn đang hiện trong bảng ĐKMH (theo ĐIỀU KIỆN LỌC của trang)
   // + môn của các dòng đã bấm, trừ các môn tạm bỏ qua.
-  function getAllTaggedSubjectCodes() {
+  // Mọi môn có thể xếp (bảng ĐKMH + môn của các dòng đã bấm), kể cả môn đang bỏ tick ở ①.
+  function getCandidateSubjectCodes() {
     const known = new Set(uniqueSubjects.map((s) => s.ma));
     const fromTable = tableSubjects.codes ? [...tableSubjects.codes].filter((c) => !known.size || known.has(c)) : [];
-    return Array.from(new Set([...fromTable, ...webSelectedGroups.map((g) => g.ma_mon)]))
-      .filter((c) => !droppedSubjectCodes.has(c));
+    return Array.from(new Set([...fromTable, ...webSelectedGroups.map((g) => g.ma_mon)]));
+  }
+
+  function getAllTaggedSubjectCodes() {
+    return getCandidateSubjectCodes().filter((c) => !droppedSubjectCodes.has(c));
   }
 
   function markFilterDirty(message = "Bấm Lọc · Xếp lịch để áp dụng") {
@@ -1228,7 +1372,57 @@
     scheduleAutoSolve();
   }
 
+  function renderSubjectPicker() {
+    const list = $("subjectPicker");
+    if (!list) return;
+    list.replaceChildren();
+    const codes = getCandidateSubjectCodes().sort((a, b) => a.localeCompare(b));
+    const chosen = codes.filter((c) => !droppedSubjectCodes.has(c)).length;
+    $("subjectPickMeta").textContent = codes.length ? `đã chọn ${chosen}/${codes.length} môn` : "";
+    $("pickAllSubjects").disabled = chosen === codes.length;
+    $("pickNoSubjects").disabled = chosen === 0;
+    if (!codes.length) {
+      const empty = document.createElement("span");
+      empty.className = "subj-pick-empty";
+      empty.textContent = "Chưa thấy môn nào trong bảng ĐKMH — chọn ĐIỀU KIỆN LỌC trên trang.";
+      list.appendChild(empty);
+      return;
+    }
+    const info = new Map(uniqueSubjects.map((sub) => [sub.ma, sub]));
+    for (const code of codes) {
+      const sub = info.get(code);
+      const on = !droppedSubjectCodes.has(code);
+      const row = document.createElement("label");
+      row.className = "subj-pick" + (on ? "" : " off");
+      const color = subjectColors.get(code);
+      if (color) row.style.setProperty("--subj", color);
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.addEventListener("change", () => setSubjectsSelected([code], box.checked));
+      const text = document.createElement("span");
+      text.className = "subj-pick-text";
+      const name = document.createElement("span");
+      name.className = "subj-pick-name";
+      name.textContent = sub?.ten || code;
+      name.title = `${code} · ${sub?.ten || ""}`;
+      const codeEl = document.createElement("span");
+      codeEl.className = "subj-pick-code";
+      codeEl.textContent = `${code}${sub?.tc ? ` · ${sub.tc} TC` : ""}`;
+      text.append(name, codeEl);
+      row.append(box, text);
+      if (sub) {
+        const seats = document.createElement("span");
+        seats.className = "subj-pick-seats" + (sub.availableGroups ? "" : " none");
+        seats.textContent = `${sub.availableGroups}/${sub.groupCount} nhóm còn chỗ`;
+        row.appendChild(seats);
+      }
+      list.appendChild(row);
+    }
+  }
+
   function renderConstraints() {
+    renderSubjectPicker();
     renderHardControls();
     renderSoftControls();
 
@@ -1248,10 +1442,12 @@
     const subjects = getAllTaggedSubjectCodes();
     const bits = [];
     if (subjects.length) bits.push(`Xếp lịch cho ${subjects.length} môn trong bảng ĐKMH${tableSubjects.filter ? ` (${tableSubjects.filter})` : ""}`);
-    if (droppedSubjectCodes.size) bits.push(`bỏ qua ${[...droppedSubjectCodes].join(", ")}`);
+    if (droppedSubjectCodes.size) bits.push(`bỏ ${droppedSubjectCodes.size} môn`);
     if (tableSubjects.partial) bits.push("bảng đang phân trang — chọn Số dòng: Tất cả để đủ môn");
     const summaryText = $("filterSummaryText");
-    summaryText.textContent = subjects.length ? bits.join(" · ") : "Chưa thấy môn nào trong bảng ĐKMH — chọn ĐIỀU KIỆN LỌC trên trang.";
+    summaryText.textContent = subjects.length ? bits.join(" · ")
+      : getCandidateSubjectCodes().length ? "Chưa chọn môn nào — tick môn ở mục ① Môn xếp lịch."
+      : "Chưa thấy môn nào trong bảng ĐKMH — chọn ĐIỀU KIỆN LỌC trên trang.";
     summaryText.title = subjects.join(", ");
     $("undoConstraints").disabled = !undoStates.length;
     saveFilterSettings();
@@ -1575,33 +1771,115 @@
     return totalConflictCells;
   }
 
+  function subjectNameOf(code) {
+    return rawNhomTo.find((g) => g.ma_mon === code)?.ten_mon || courseCatalog.find((c) => c.courseId === code)?.name || code;
+  }
+
+  // Sau khi bỏ / lấy lại môn: đang xem phương án do máy xếp thì xếp lại ngay, còn không thì vẽ lại các nhóm đã bấm.
+  function refreshAfterSubjectChange() {
+    hideDiagnosisCard();
+    markFilterDirty();
+    renderLecturerGroups();
+    // Đã từng bấm Lọc thì đổi môn sẽ tự xếp lại (kể cả sau khi bấm "Bỏ hết" rồi chọn lại).
+    if ((validSchedules.length || hasSolvedOnce) && getAllTaggedSubjectCodes().length) scheduleAutoSolve(0);
+    else renderManualPreview();
+  }
+
+  // Chọn / bỏ chọn môn để xếp lịch (mục ① và nút × trên thẻ môn). Bỏ chọn cũng bỏ ghim nhóm của môn đó.
+  function setSubjectsSelected(codes, selected) {
+    const changed = codes.filter((c) => droppedSubjectCodes.has(c) === selected);
+    if (!changed.length) return;
+    saveUndo();
+    let unpinned = false;
+    for (const code of changed) {
+      if (selected) {
+        droppedSubjectCodes.delete(code);
+        continue;
+      }
+      droppedSubjectCodes.add(code);
+      pinnedSubjectCodes.delete(code);
+      if (webSelectedGroups.some((g) => g.ma_mon === code)) {
+        webSelectedGroups = webSelectedGroups.filter((g) => g.ma_mon !== code);
+        unpinned = true;
+      }
+    }
+    if (unpinned) {
+      chrome.storage.local.set({ webSelectedGroups });
+      highlightSelectedRows();
+    }
+    refreshAfterSubjectChange();
+  }
+
+  function dropSubjectFromPlan(code) {
+    setSubjectsSelected([code], false);
+  }
+
+  function restoreDroppedSubject(code) {
+    setSubjectsSelected([code], true);
+  }
+
   function renderDetailsList(groups) {
     const details = $("selectedDetails");
     details.replaceChildren();
+    const rows = document.createElement("div");
+    rows.className = "subj-rows";
     for (const group of groups) {
       const row = document.createElement("div");
       row.className = "summary-item";
-      const lecText = Array.isArray(group.lecturers) ? (group.lecturers.join(", ") || "Chưa rõ") : (group.lecturers || "Chưa rõ");
-      row.textContent = `${group.ten_mon || group.ma_mon} - ${group.nhom_to}${group.to ? " - " + group.to : " -"} - `;
       const color = subjectColors.get(group.ma_mon);
-      if (color) {
-        const dot = document.createElement("span");
-        dot.className = "subj-dot";
-        dot.style.setProperty("--subj", color);
-        row.prepend(dot);
-      }
+      if (color) row.style.setProperty("--subj", color);
+
+      const main = document.createElement("div");
+      main.className = "subj-main";
+      const name = document.createElement("span");
+      name.className = "subj-name";
+      name.textContent = group.ten_mon || group.ma_mon;
+      name.title = `${group.ma_mon} · ${group.ten_mon || ""}`;
+      const sub = document.createElement("span");
+      sub.className = "subj-sub";
+      const code = document.createElement("span");
+      code.textContent = `${group.ma_mon} · Nhóm ${group.nhom_to}${group.to ? ` · Tổ ${group.to}` : ""}`;
+      const lecturers = Array.isArray(group.lecturers) ? group.lecturers.join(", ") : (group.lecturers || "");
       const lecturer = document.createElement("span");
-      lecturer.className = "gv-tag";
-      lecturer.textContent = lecText;
-      row.appendChild(lecturer);
+      lecturer.className = "gv-tag" + (lecturers ? "" : " unknown");
+      lecturer.textContent = lecturers || "GV chưa rõ";
+      sub.append(code, lecturer);
       if (group.unscheduled) {
         const badge = document.createElement("span");
         badge.className = "unscheduled-tag";
         badge.textContent = "Chưa có lịch cố định";
         badge.title = "Môn/lớp chưa có lịch học cố định trên ĐKMH (không xung đột giờ với môn khác)";
-        row.appendChild(badge);
+        sub.appendChild(badge);
       }
-      details.appendChild(row);
+      main.append(name, sub);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "subj-remove";
+      remove.textContent = "×";
+      remove.title = `Bỏ ${group.ma_mon} khỏi lịch (không xếp môn này nữa; bấm lại ở "Đã bỏ khỏi lịch" để lấy lại)`;
+      remove.setAttribute("aria-label", `Bỏ môn ${group.ten_mon || group.ma_mon}`);
+      remove.addEventListener("click", () => dropSubjectFromPlan(group.ma_mon));
+
+      row.append(main, remove);
+      rows.appendChild(row);
+    }
+    if (groups.length) details.appendChild(rows);
+
+    if (droppedSubjectCodes.size) {
+      const bar = document.createElement("div");
+      bar.className = "dropped-bar";
+      bar.appendChild(document.createTextNode("Đã bỏ khỏi lịch:"));
+      for (const code of droppedSubjectCodes) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "dropped-chip";
+        chip.textContent = `${subjectNameOf(code)} ↺`;
+        chip.title = `Lấy lại ${code} vào lịch`;
+        chip.addEventListener("click", () => restoreDroppedSubject(code));
+        bar.appendChild(chip);
+      }
+      details.appendChild(bar);
     }
   }
 
@@ -1836,6 +2114,7 @@
 
   async function runFilterSolve() {
     clearTimeout(autoSolveTimer);
+    hasSolvedOnce = true;
     const version = ++stateVersion;
     solveController?.abort();
     solveController = new AbortController();
@@ -1852,7 +2131,9 @@
     if (!taggedCodes.length) {
       validSchedules = [];
       renderMatrix([]);
-      $("planInfo").textContent = "Bảng ĐKMH chưa có môn nào để xếp lịch — chọn ĐIỀU KIỆN LỌC trên trang.";
+      $("planInfo").textContent = getCandidateSubjectCodes().length
+        ? "Chưa chọn môn nào để xếp lịch — tick môn ở mục ① Môn xếp lịch trong Bộ lọc."
+        : "Bảng ĐKMH chưa có môn nào để xếp lịch — chọn ĐIỀU KIỆN LỌC trên trang.";
       $("selectedDetails").replaceChildren();
       renderAnalysis([], null);
       $("filterHint").textContent = "";
@@ -1941,7 +2222,8 @@
       ma: headers.findIndex((t) => /^(ma mh|ma mon|ma mon hoc)$/.test(t)),
       ten: headers.findIndex((t) => /^(ten mh|ten mon|ten mon hoc)$/.test(t)),
       nhom: headers.findIndex((t) => /^(nmh|nhom|nhom mh|nhom mon hoc)$/.test(t)),
-      to: headers.findIndex((t) => /^(tth|to|to th|to thuc hanh)$/.test(t))
+      to: headers.findIndex((t) => /^(tth|to|to th|to thuc hanh)$/.test(t)),
+      con: headers.findIndex((t) => /^(con lai|sl con|so luong con|con)$/.test(t))
     };
     const valid = cols.ma >= 0 && cols.nhom >= 0 ? cols : null;
     tableColCache.set(table, { count: ths.length, first: ths[0].textContent, cols: valid });
@@ -2087,6 +2369,9 @@
     renderManualPreview();
   });
 
+  // Lọc "Còn chỗ" (cột Còn lại > 0) trên bảng ĐKMH; xem mountTableTools/applySeatsFilter.
+  let seatsOnly = false;
+  let seatsHiddenCount = 0;
   let highlightQueued = false;
   const observer = new MutationObserver(() => {
     if (highlightQueued) return;
@@ -2097,6 +2382,8 @@
       updateTableSubjects();
       highlightSelectedRows();
       reorderTableRows();
+      mountTableTools();
+      applySeatsFilter();
     });
   });
   // characterData: React/Mantine tái sử dụng <tr> khi sắp xếp/làm mới, chỉ thay chữ bên trong.
@@ -2117,7 +2404,10 @@
   renderMatrix([]);
   renderConstraints();
 
-  chrome.storage.local.get(["ptitCourseData", "webSelectedGroups", "starredGroups", FILTER_STORAGE_KEY], (res) => {
+  chrome.storage.local.get(["ptitCourseData", "webSelectedGroups", "starredGroups", "seatsOnly", FILTER_STORAGE_KEY], (res) => {
+    seatsOnly = res.seatsOnly === true;
+    mountTableTools();
+    applySeatsFilter();
     restoreFilterSettings(res[FILTER_STORAGE_KEY]);
     filterSettingsLoaded = true;
     updateDataStatus();
@@ -2142,14 +2432,139 @@
     scheduleAutoSolve();
   });
 
-  $("clearAllBtn").addEventListener("click", () => {
+  // ---- Nút "Còn chỗ" + "Xóa chọn" gắn cạnh nút "Làm mới" của bảng DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ ----
+  // Hai nút là bản sao (cloneNode) của nút "Làm mới" để trông giống giao diện trang, nhưng không mang
+  // sự kiện React nào. Lọc "Còn chỗ" chỉ ẩn dòng (display:none), không đụng tới ô CHỌN hay dữ liệu.
+
+  function findOpenListRefreshBtn() {
+    const buttons = [...document.querySelectorAll("button")].filter((b) => !b.closest("#ptit-table-tools") &&
+      Core.normalizeText(b.textContent) === "lam moi");
+    if (!buttons.length) return null;
+    const heading = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")]
+      .find((h) => Core.normalizeText(h.textContent) === "danh sach mon hoc mo dang ky");
+    if (!heading) return buttons[0];
+    return buttons.find((b) => heading.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) || null;
+  }
+
+  function makeTableToolButton(template, id, text, title) {
+    const btn = template.cloneNode(true);
+    // Nút "Làm mới" có thể đang ở trạng thái tải (vòng quay) lúc sao chép: bỏ hết dấu vết đó.
+    ["data-loading", "data-disabled", "aria-busy", "aria-disabled", "disabled"].forEach((a) => btn.removeAttribute(a));
+    btn.querySelectorAll("[class*='oader'], [class*='pinner'], [role='progressbar']").forEach((el) => el.remove());
+    btn.querySelectorAll("[data-loading], [style*='visibility'], [style*='opacity']").forEach((el) => {
+      el.removeAttribute("data-loading");
+      el.style.visibility = "";
+      el.style.opacity = "";
+    });
+    btn.id = id;
+    btn.type = "button";
+    btn.title = title;
+    btn.querySelectorAll("svg, img").forEach((el) => el.remove());
+    // Thay chữ "Làm mới" ở nút con sâu nhất, giữ nguyên cấu trúc span của Mantine.
+    const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while (walker.nextNode()) texts.push(walker.currentNode);
+    const label = texts.find((t) => t.textContent.trim());
+    if (label) {
+      label.textContent = text;
+      texts.filter((t) => t !== label).forEach((t) => { t.textContent = ""; });
+    } else {
+      btn.textContent = text;
+    }
+    btn.dataset.ptitLabel = "1";
+    return btn;
+  }
+
+  // Chỉ ghi khi chữ thật sự đổi: mỗi lần ghi là một mutation, MutationObserver bên dưới sẽ gọi lại
+  // applySeatsFilter → updateSeatsBtn, nên ghi vô điều kiện sẽ thành vòng lặp không dứt.
+  function setToolButtonText(btn, text) {
+    const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent.trim()) {
+        if (walker.currentNode.textContent !== text) walker.currentNode.textContent = text;
+        return;
+      }
+    }
+    if (btn.textContent !== text) btn.textContent = text;
+  }
+
+  function setStyleIfChanged(el, prop, value) {
+    if (el.style[prop] !== value) el.style[prop] = value;
+  }
+
+  function updateSeatsBtn() {
+    const btn = document.getElementById("ptitSeatsBtn");
+    if (!btn) return;
+    const pressed = seatsOnly ? "true" : "false";
+    if (btn.getAttribute("aria-pressed") !== pressed) btn.setAttribute("aria-pressed", pressed);
+    setStyleIfChanged(btn, "background", seatsOnly ? "rgb(22, 163, 74)" : "");
+    setStyleIfChanged(btn, "borderColor", seatsOnly ? "rgb(22, 163, 74)" : "");
+    setStyleIfChanged(btn, "color", seatsOnly ? "rgb(255, 255, 255)" : "");
+    setToolButtonText(btn, seatsOnly ? `✓ Còn chỗ${seatsHiddenCount ? ` (ẩn ${seatsHiddenCount})` : ""}` : "Còn chỗ");
+  }
+
+  function mountTableTools() {
+    if (document.getElementById("ptit-table-tools")) return;
+    const refresh = findOpenListRefreshBtn();
+    if (!refresh) return;
+    const box = document.createElement("span");
+    box.id = "ptit-table-tools";
+    box.style.cssText = "display:inline-flex;align-items:center;gap:6px;margin-left:6px;vertical-align:middle;";
+    const seatsBtn = makeTableToolButton(refresh, "ptitSeatsBtn", "Còn chỗ", "Chỉ hiện các lớp còn chỗ (cột Còn lại > 0). Bấm lần nữa để hiện lại tất cả.");
+    const clearBtn = makeTableToolButton(refresh, "ptitClearBtn", "Xóa chọn", "Bỏ ghim mọi nhóm đã bấm trên bảng ĐKMH (không đụng tới ô CHỌN)");
+    seatsBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      seatsOnly = !seatsOnly;
+      chrome.storage.local.set({ seatsOnly });
+      applySeatsFilter();
+    });
+    clearBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearWebSelection();
+    });
+    box.append(seatsBtn, clearBtn);
+    refresh.after(box);
+    updateSeatsBtn();
+  }
+
+  function applySeatsFilter() {
+    const table = findCourseTable();
+    const cols = table && resolveTableColumns(table, true);
+    let hidden = 0;
+    document.querySelectorAll("table tbody tr").forEach((tr) => {
+      let hide = false;
+      if (seatsOnly && cols && cols.con >= 0 && tr.closest("table") === table) {
+        const td = tr.querySelectorAll("td")[cols.con];
+        // Chỉ đọc chữ của chính ô, bỏ qua nút ★ (có số thứ tự) mà extension gắn vào bảng.
+        const text = td ? [...td.childNodes].filter((n) => !(n.classList?.contains(STAR_CLASS))).map((n) => n.textContent).join("") : "";
+        const left = /^\s*-?\d+\s*$/.test(text) ? parseInt(text, 10) : NaN;
+        hide = Number.isFinite(left) && left <= 0;
+      }
+      if (hide) {
+        hidden++;
+        if (tr.dataset.ptitFull !== "1") { tr.dataset.ptitFull = "1"; tr.style.display = "none"; }
+      } else if (tr.dataset.ptitFull) {
+        delete tr.dataset.ptitFull;
+        tr.style.display = "";
+      }
+    });
+    seatsHiddenCount = hidden;
+    updateSeatsBtn();
+  }
+
+  function clearWebSelection() {
     saveUndo();
     webSelectedGroups = [];
     pinnedSubjectCodes.clear();
     chrome.storage.local.set({ webSelectedGroups: [] });
     highlightSelectedRows();
     renderManualPreview();
-  });
+  }
+
+  $("pickAllSubjects").addEventListener("click", () => setSubjectsSelected(getCandidateSubjectCodes(), true));
+  $("pickNoSubjects").addEventListener("click", () => setSubjectsSelected(getCandidateSubjectCodes(), false));
 
   $("prevPlan").addEventListener("click", () => {
     if (currentPlanIndex > 0) renderSchedule(--currentPlanIndex);

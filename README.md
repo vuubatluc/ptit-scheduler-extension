@@ -42,18 +42,20 @@ Truy cập `https://dkmh.ptit.edu.vn/course-registration/` và đăng nhập nh�
 * API của trường luôn trả về mọi môn; **ĐIỀU KIỆN LỌC** chỉ được trang lọc trên trình duyệt. Vì vậy PTIT Scheduler **xếp lịch cho đúng các môn đang hiện trong bảng "DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ"** — muốn bớt/thêm môn, hãy đổi **ĐIỀU KIỆN LỌC** hoặc dùng ô tìm kiếm của bảng. Nên chọn **Số dòng: Tất cả** để bảng hiện đủ môn.
 
 ### 2.2. Bấm vào bảng & Ma trận 20 tuần
-* **Ghim nhóm:** Bấm vào một dòng nhóm lớp trên bảng ĐKMH → dòng đó được tô xanh và nhóm đó bị **ghim cứng** (máy giữ nguyên nhóm này khi xếp lịch); lịch hiển thị ngay trên ma trận 20 tuần: **mỗi môn một màu riêng** (ô màu tương ứng ở đầu mỗi dòng trong danh sách lớp bên dưới), ô đỏ `x` là trùng lịch. Bấm lại để bỏ ghim; nút **Xóa chọn** (cạnh nút **Lọc · Xếp lịch**) bỏ hết.
+* **Ghim nhóm:** Bấm vào một dòng nhóm lớp trên bảng ĐKMH → dòng đó được tô xanh và nhóm đó bị **ghim cứng** (máy giữ nguyên nhóm này khi xếp lịch); lịch hiển thị ngay trên ma trận 20 tuần: **mỗi môn một màu riêng** (ô màu tương ứng ở đầu mỗi dòng trong danh sách lớp bên dưới), ô đỏ `x` là trùng lịch. Bấm lại để bỏ ghim; nút **Xóa chọn** (cạnh nút **Làm mới** của bảng ĐKMH) bỏ hết.
+* **Lọc lớp còn chỗ:** nút **Còn chỗ** cạnh nút **Làm mới** chỉ hiện các lớp có cột **Còn lại** > 0 (nút chuyển xanh và ghi số dòng đang ẩn); bấm lần nữa để hiện lại tất cả. Chỉ ẩn dòng trên bảng, không đụng tới ô **CHỌN**; trạng thái bật/tắt được nhớ cho lần sau.
 * Các môn chưa ghim nhóm thì máy được tự do chọn nhóm tốt nhất.
 * **Khung giờ ma trận:** Tiết 1–5 (`7h–11h`), Tiết 6 (`12h`, nghỉ trưa), Tiết 7–14 (`13h–20h`).
 
-### 2.3. Bộ lọc: ① Bắt buộc · ② Ưu tiên · ③ Giảng viên theo môn · ④ Phân tích điểm
-* **① Bắt buộc *(không đạt sẽ loại)*:** bấm trực tiếp:
+### 2.3. Bộ lọc: ① Môn xếp lịch · ② Bắt buộc · ③ Ưu tiên · ④ Giảng viên theo môn
+* **① Môn xếp lịch:** danh sách các môn đang hiện trong bảng *DANH SÁCH MÔN HỌC MỞ ĐĂNG KÝ* (kèm số TC và số nhóm còn chỗ). Tick để chọn môn được xếp lịch, bỏ tick để không xếp môn đó (bỏ tick cũng bỏ ghim nhóm của môn ấy); nút **Tất cả** / **Bỏ hết** để chọn nhanh. Đã bấm Lọc một lần thì đổi tick sẽ tự xếp lại. Danh sách tự làm mới khi bạn đổi **ĐIỀU KIỆN LỌC** của trang.
+* **② Bắt buộc *(không đạt sẽ loại)*:** bấm trực tiếp:
   * Công tắc *Chỉ lớp còn chỗ* (`sl_cl > 0`).
   * *Nghỉ hẳn*: bấm các ô `T2 … CN` (ô đỏ = nghỉ).
   * *Tối đa ngày lên trường / tuần* và *Tối đa tiết / ngày* (mức `4 · 6 · 8 · 10` tiết ≈ 1–2,5 buổi).
-* **② Ưu tiên *(chấm điểm 0–100)*:** tick để bật — *Ưu tiên nghỉ thứ* (có nút nhanh *Cuối tuần*), *Ít tiết trống giữa buổi*, *Học ít ngày nhất*, *Học ít buổi nhất* (buổi sáng = tiết 1–6, buổi chiều = tiết 7–12; gom lịch vào ít buổi, VD học cả ngày T2 tính 2 buổi, chỉ sáng T2 + sáng T3 cũng 2 buổi), *Tránh tiết* (bấm các tiết 1–14). Dùng `▲` `▼` để đổi thứ tự (#1 quan trọng nhất).
-  * Tiêu chí bật mà chưa có tác dụng (VD: *Tránh tiết* chưa chọn tiết, hoặc thứ muốn nghỉ đã *Nghỉ hẳn* ở ①) hiện nhãn **chưa tính** và **không chiếm trọng số** của các tiêu chí khác.
-* **③ Giảng viên theo môn:** mỗi môn trong bảng ĐKMH có danh sách giảng viên. Bấm tên để chuyển **xanh = ưu tiên** → **đỏ = loại** → bỏ chọn. Ưu tiên/loại chỉ áp dụng **cho đúng môn đó** (loại thầy X ở môn A không ảnh hưởng môn B). Chọn ưu tiên (xanh) sẽ tự tính điểm *Giảng viên ưu tiên* — tiêu chí này không hiện ở ② và luôn xếp sau cùng (ít quan trọng nhất); kết quả xem ở mục **④ Phân tích điểm**.
+* **③ Ưu tiên *(chấm điểm 0–100)*:** tick để bật — *Ưu tiên nghỉ thứ* (có nút nhanh *Cuối tuần*), *Ít tiết trống giữa buổi*, *Học ít ngày nhất*, *Học ít buổi nhất* (buổi sáng = tiết 1–6, buổi chiều = tiết 7–12; gom lịch vào ít buổi, VD học cả ngày T2 tính 2 buổi, chỉ sáng T2 + sáng T3 cũng 2 buổi), *Tránh tiết* (bấm các tiết 1–14). Dùng `▲` `▼` để đổi thứ tự (#1 quan trọng nhất).
+  * Tiêu chí bật mà chưa có tác dụng (VD: *Tránh tiết* chưa chọn tiết, hoặc thứ muốn nghỉ đã *Nghỉ hẳn* ở ②) hiện nhãn **chưa tính** và **không chiếm trọng số** của các tiêu chí khác.
+* **④ Giảng viên theo môn:** mỗi môn được chọn ở ① có danh sách giảng viên. Bấm tên để chuyển **xanh = chỉ học GV này** → **đỏ = loại** → bỏ chọn. Cả hai đều là điều kiện **bắt buộc** và chỉ áp dụng **cho đúng môn đó** (loại thầy X ở môn A không ảnh hưởng môn B): chọn xanh thì máy chỉ xếp các nhóm do GV đó dạy (chọn xanh nhiều GV = được học với bất kỳ ai trong số đó). Dòng *còn x/y nhóm* cho biết số nhóm của môn còn qua được các điều kiện bắt buộc; nếu không còn phương án nào, mục gợi ý sẽ đề xuất bỏ bắt buộc GV.
   * Cạnh tên môn hiện **"còn x/y nhóm"** thỏa các điều kiện bắt buộc; báo đỏ **"không còn nhóm nào"** ngay khi bạn lọc quá tay.
 * **Buổi tối online:** nhóm có phòng `TRANS` (VD: `305-NT, TRANS`) học online từ tiết 13. Các buổi này **không tính là lên trường**: không tính vào *Tối đa tiết / ngày*, *Tối đa ngày lên trường / tuần*, *Ít tiết trống*, *Học ít ngày nhất* và *Học ít buổi nhất*.
 * Mọi thay đổi **tự xếp lịch lại** sau khoảng nửa giây (vẫn có nút **Lọc · Xếp lịch**). Bộ lọc được **lưu lại** cho lần mở sau. Nút **↶ Hoàn tác** lưu 10 bước gần nhất, kể cả việc ghim/bỏ ghim nhóm trên bảng.
@@ -61,7 +63,8 @@ Truy cập `https://dkmh.ptit.edu.vn/course-registration/` và đăng nhập nh�
 ### 2.4. Kết quả, Phân tích điểm & Chẩn đoán vô nghiệm
 * Bộ giải tìm **Top 10 phương án đa dạng tốt nhất**; dùng nút `< Trước` / `Sau >` **ngay dưới ma trận thời khóa biểu** để duyệt.
 * Các lớp của phương án đang xem được **tô xanh trên bảng ĐKMH** (giống khi bấm thủ công), tiện dò và tick đăng ký.
-* Mục **④ Phân tích điểm** trong Bộ lọc hiển thị tổng điểm, tổng số tín chỉ và mức trừ điểm của từng tiêu chí ưu tiên trên phương án đang xem.
+* **Danh sách môn của phương án** (dưới ma trận): mỗi môn một dòng cùng màu với ma trận, ghi mã môn, nhóm/tổ và giảng viên. Bấm **×** để bỏ môn khỏi lịch: máy xếp lại ngay không có môn đó (nếu đang xem nhóm tự bấm thì chỉ bỏ nhóm đó). Môn đã bỏ hiện ở dòng **Đã bỏ khỏi lịch** và được bỏ tick ở mục **① Môn xếp lịch** — bấm vào chip hoặc tick lại để lấy lại; **↶ Hoàn tác** cũng khôi phục được.
+* Khung **Phân tích điểm** (ngay dưới thanh chuyển phương án) hiển thị tổng điểm, tổng số tín chỉ và mức trừ điểm của từng tiêu chí ưu tiên trên phương án đang xem.
 * Nếu ràng buộc quá chặt khiến **không có lịch phù hợp**, extension tự động hiển thị tối đa 3 **gợi ý tháo gỡ tối thiểu** (1–2 điều kiện) kèm nút **Áp dụng** và giải thích cặp lớp ghim bị trùng giờ.
 * Nếu có lớp thiếu/lỗi dữ liệu TKB hoặc trang tải thiếu, banner cảnh báo sẽ liệt kê rõ từng lớp bị bỏ qua; dữ liệu cũ hơn 10 phút sẽ hiện nhắc tìm kiếm lại để cập nhật sĩ số.
 
